@@ -10,7 +10,7 @@ authors = ["Luke Berndt"]
 publish = false
 
 [dependencies]
-trunk-recorder-plugin = "0.26.0"
+trunk-recorder-plugin = "0.26.1"
 # The settings form is drawn from the config structs' JSON Schema. Keep the
 # major version the SDK uses (1).
 schemars = "1"
