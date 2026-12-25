@@ -1,0 +1,255 @@
+//! The settings, as the form has them, and what they come to.
+//!
+//! The systems are a list in the plugin's own settings, which the plugin fills in with the
+//! recorder's systems and the user sets up (`x-fixed`), rather than settings on each system's card
+//! (`SystemConfig`): the recorder saves a plugin's settings for it (`Host::save_settings`) only
+//! while no system has any of its own for it, and that's how the link to approve the recorder, a
+//! button to press, gets on the form.
+
+use std::collections::HashMap;
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+use trunk_recorder_plugin::{CallRecord, NoConfig, Setup, SystemKind, TalkgroupFilter, Talkgroups};
+
+use crate::place::place;
+
+pub const DEFAULT_SERVER: &str = "https://radio2text.com";
+
+/// The Connect button's id.
+pub const CONNECT: &str = "connect";
+
+#[derive(Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+#[schemars(extend("x-actions" = [{ "id": "connect", "label": "Connect to radio2text", "hint": "Get a link that connects this recorder to your radio2text account" }]))]
+pub struct Config {
+    /// Connection
+    #[schemars(extend("readOnly" = true, "x-when" = { "connection": { "not": "" } }))]
+    pub connection: String,
+    /// Approve this recorder
+    ///
+    /// Open it, sign in to radio2text and say yes. It works for 15 minutes.
+    #[schemars(url, extend("readOnly" = true, "x-open" = "Approve on radio2text", "x-when" = { "connectUrl": { "not": "" } }))]
+    pub connect_url: String,
+    /// Systems
+    ///
+    /// Where each system is. One with no location isn't sent from.
+    #[schemars(extend("x-fixed" = true))]
+    pub systems: Vec<SystemEntry>,
+    /// Spread clips over, hours
+    ///
+    /// How long to take to fill the room radio2text has · 0: send calls as they come
+    #[schemars(range(min = 0.0, max = 72.0), extend("x-advanced" = true))]
+    pub fill_hours: f64,
+    /// Loudness is evened out
+    ///
+    /// Leave on unless you turned off the recorder's Normalize audio
+    #[schemars(extend("x-advanced" = true))]
+    pub loudness_leveled: bool,
+    /// Site key
+    ///
+    /// Only if you can't use Connect · from radio2text.com/contribute
+    #[schemars(extend("x-secret" = true, "x-advanced" = true))]
+    pub site_key: String,
+    /// Server
+    ///
+    /// Only for testing against another radio2text
+    #[schemars(url, extend("x-advanced" = true))]
+    pub server: String,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            connection: String::new(),
+            connect_url: String::new(),
+            systems: Vec::new(),
+            fill_hours: 12.0,
+            loudness_leveled: true,
+            site_key: String::new(),
+            server: DEFAULT_SERVER.into(),
+        }
+    }
+}
+
+/// System
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase", default)]
+#[schemars(extend("x-title" = "shortName", "x-summary" = ["{state|No location}", "{county}"]))]
+pub struct SystemEntry {
+    /// System
+    #[schemars(extend("readOnly" = true))]
+    pub short_name: String,
+    /// Its number in the recorder
+    #[schemars(extend("readOnly" = true))]
+    pub id: u32,
+    /// Send from it
+    pub enabled: bool,
+    /// State
+    ///
+    /// Two letters, like VA
+    pub state: String,
+    /// County
+    ///
+    /// Its five-digit FIPS code, like 51059 · may be empty for a trunked system of several counties
+    pub county: String,
+    /// Who uses it
+    ///
+    /// For talkgroups whose name, tag and category don't say
+    pub domain: Domain,
+    #[serde(flatten)]
+    pub talkgroups: Talkgroups,
+}
+
+impl Default for SystemEntry {
+    fn default() -> Self {
+        SystemEntry {
+            short_name: String::new(),
+            id: 0,
+            enabled: true,
+            state: String::new(),
+            county: String::new(),
+            domain: Domain::default(),
+            talkgroups: Talkgroups::default(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Domain {
+    /// Other, or a mix
+    #[default]
+    Other,
+    /// Fire
+    Fire,
+    /// EMS
+    Ems,
+    /// Police
+    Police,
+    /// Transit
+    Transit,
+    /// Aviation
+    Aviation,
+}
+
+impl Domain {
+    fn name(self) -> &'static str {
+        match self {
+            Domain::Other => "other",
+            Domain::Fire => "fire",
+            Domain::Ems => "ems",
+            Domain::Police => "police",
+            Domain::Transit => "transit",
+            Domain::Aviation => "aviation",
+        }
+    }
+}
+
+/// A system calls may be sent from.
+#[derive(Clone, Debug)]
+pub struct Sys {
+    pub id: u32,
+    pub short_name: String,
+    /// Its short name as radio2text takes one: letters, digits, `.`, `_` and `-`.
+    pub wire_name: String,
+    pub name: String,
+    pub kind: SystemKind,
+    pub enabled: bool,
+    pub state: String,
+    pub county: String,
+    /// Why it isn't sent from: what's wrong with its location.
+    pub unplaced: Option<String>,
+    /// For talkgroups that don't say.
+    pub domain: &'static str,
+    pub filter: TalkgroupFilter,
+}
+
+/// The settings, checked.
+pub struct Conf {
+    pub config: Config,
+    /// The server's address, with no slash at the end.
+    pub server: String,
+    /// `config.systems` as they should be: one for each system the recorder has told of.
+    pub entries: Vec<SystemEntry>,
+    systems: Vec<Sys>,
+    /// What to call this recorder when it asks to be connected.
+    pub recorder: String,
+}
+
+impl Conf {
+    pub fn of(setup: Setup<Config, NoConfig>) -> Result<Conf, String> {
+        let config = setup.config;
+        let server = config.server.trim().trim_end_matches('/').to_string();
+        if !(server.starts_with("https://") || server.starts_with("http://")) {
+            return Err(format!("Server: a web address (https://…), not \"{server}\""));
+        }
+        // Those already listed stay, in their order: a system that's off for now keeps its
+        // location. (By id, which stays when a system is renamed; an entry written by hand may
+        // have only the name.)
+        let mut entries = config.systems.clone();
+        let mut systems = Vec::new();
+        for s in &setup.systems {
+            let at = entries.iter().position(|e| e.id != 0 && e.id == s.id).or_else(|| entries.iter().position(|e| e.id == 0 && e.short_name == s.short_name));
+            let at = at.unwrap_or_else(|| {
+                entries.push(SystemEntry::default());
+                entries.len() - 1
+            });
+            let e = &mut entries[at];
+            (e.id, e.short_name) = (s.id, s.short_name.clone());
+            let placed = place(&e.state, &e.county, s.kind == SystemKind::Conventional);
+            let (state, county) = placed.clone().unwrap_or_default();
+            systems.push(Sys {
+                id: s.id,
+                short_name: s.short_name.clone(),
+                wire_name: s.short_name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(40).collect(),
+                name: s.name.clone(),
+                kind: s.kind,
+                enabled: e.enabled,
+                state,
+                county,
+                unplaced: placed.err(),
+                domain: e.domain.name(),
+                filter: e.talkgroups.filter_for(&s.short_name)?,
+            });
+        }
+        let names: Vec<&str> = systems.iter().map(|s| s.short_name.as_str()).collect();
+        let recorder = if setup.copy.name.is_empty() { names.join(", ") } else { setup.copy.name.clone() };
+        let recorder = if recorder.chars().count() < 2 { "Trunk Recorder Pro".into() } else { recorder.chars().take(60).collect() };
+        Ok(Conf { server, entries, systems, recorder, config })
+    }
+
+    /// A call's system: by its id, else (a call from before ids) its short name.
+    pub fn system_of(&self, c: &CallRecord) -> Option<&Sys> {
+        self.systems.iter().find(|s| if c.system_id != 0 { s.id == c.system_id } else { s.short_name == c.short_name })
+    }
+
+    /// What to say of the systems that aren't sent from for want of a location.
+    pub fn unplaced(&self) -> Option<String> {
+        let mut by: HashMap<&str, Vec<&str>> = HashMap::new();
+        for s in self.systems.iter().filter(|s| s.enabled) {
+            if let Some(why) = &s.unplaced {
+                by.entry(why).or_default().push(&s.short_name);
+            }
+        }
+        let mut said: Vec<String> = by.into_iter().map(|(why, who)| format!("{}: {why}", who.join(", "))).collect();
+        said.sort();
+        (!said.is_empty()).then(|| format!("Not sending from every system. {}. (Under Systems, in this plugin's settings.)", said.join(". ")))
+    }
+
+    /// A line for the log: what's sent from.
+    pub fn describe(&self) -> String {
+        let on = self.systems.iter().filter(|s| s.enabled && s.unplaced.is_none());
+        let said: Vec<String> = on
+            .map(|s| {
+                let place = if s.county.is_empty() { s.state.clone() } else { format!("{} {}", s.state, s.county) };
+                if s.filter.is_empty() {
+                    format!("{} ({place})", s.short_name)
+                } else {
+                    format!("{} ({place}; talkgroups: {})", s.short_name, s.filter.describe())
+                }
+            })
+            .collect();
+        if said.is_empty() { "no system to sample yet".into() } else { format!("sampling {}", said.join(", ")) }
+    }
+}

@@ -1,0 +1,112 @@
+# radio2text for Trunk Recorder Pro
+
+Sends a varied sample of the calls [Trunk Recorder Pro](https://github.com/TrunkRecorder/trunk-recorder-pro)
+records to [radio2text](https://radio2text.com), an open dataset for teaching speech-to-text to
+understand public safety radio. People listen to the clips there and type what was said.
+
+It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent as those are labeled.
+
+## What it needs
+
+- **A radio2text account.** You make one as you connect.
+- **Where each system is**: its state, and its county's code. A system without one isn't sent from.
+- Trunk Recorder Pro 0.8.3 or later. Nothing else to install.
+
+## Connecting
+
+1. Turn the plugin on and start recording. (Plugins run only while the recorder records.)
+2. In its settings, press **Connect to radio2text**. A link appears: press **Approve on
+   radio2text**, sign in and say yes. It works for 15 minutes.
+3. Under **Systems**, open each system and set its **State** and **County**. Turn off those you don't
+   want sent.
+
+The recorder collects its key itself, and keeps it in the plugin's data folder. If the plugin says
+radio2text doesn't know its key any more, connect again the same way.
+
+If you can't use the link, make a site at [radio2text.com/contribute](https://radio2text.com/contribute)
+and paste its key into **Site key**, under **More**.
+
+A new site may have to be approved by radio2text before anything is sent. The plugin says so
+while it waits.
+
+## Settings
+
+| Setting | |
+|---|---|
+| **Spread clips over** | Hours to take to fill the room radio2text has: 12 unless you change it. `0` sends calls as they come. |
+| **Loudness is evened out** | Whether your recorder evens out calls' loudness, which is sent with each clip. Turn it off if you turned off the recorder's `normalizeAudio`. |
+| **Site key** | Only if you can't connect with the button. |
+| **Server** | Only for testing against another radio2text. |
+
+For each system, under **Systems** (the plugin lists them itself):
+
+| Setting | |
+|---|---|
+| **On / Off** | Whether calls are sent from it. |
+| **State** | Two letters, like `VA`. |
+| **County** | The county's five-digit [FIPS code](https://www.census.gov/library/reference/code-lists/ansi.html), like `51059`. A conventional system has to have one. A trunked system of several counties can have a state alone. |
+| **Who uses it** | Fire, EMS, police, transit or aviation, for talkgroups whose name, tag and category don't say. |
+| **Talkgroups** | **Every talkgroup**, **Only these** or **All but some**: numbers, ranges (`1000-1099`) and patterns (`507*`). |
+
+## What it sends where
+
+To radio2text.com, and nowhere else, for each call it picks:
+
+- **The audio**, as FLAC (nothing is lost, and it's about half the size of the WAV).
+- **What the recorder knows of the call**: its system (names, kind, P25 IDs, state and county), its
+  talkgroup (number, name, description, tag, category), when it began, its frequency, how well it was
+  received (signal, noise, voice errors), and which radios talked when, by number and name.
+
+When it asks to be connected it sends a name for the recorder: your systems' short names, or the
+name of this copy of the plugin. You can change it as you approve.
+
+What it never sends:
+
+- **Encrypted calls**, in whole or in part, even those your recorder has the key to.
+- **Where a radio was.** Positions radios send are left out.
+- Calls on systems and talkgroups you turned off, and systems with no location.
+
+Clips become part of a public dataset, so turn off anything you wouldn't want in one.
+
+## Which calls it picks
+
+Calls that are too short or too long (radio2text says; 2 to 30 seconds now), that have no audio, or
+that are more than half tones aren't considered. Of the rest:
+
+- **One clip at a time, through the day.** Time is cut into windows, each sending one call. A window
+  is as long as it takes to fill the room over 12 hours: about 14 minutes with room for 50, and never
+  over half an hour. The first is a minute, so you see one go soon.
+- **The best of each window.** The talkgroup with fewest clips waiting for a label wins; then the one
+  sent from least before; then the call with the radio sent least; then the talkgroup sent from
+  least at that hour of the day. A dispatch channel that never stops doesn't crowd out the rest.
+
+The other calls of the window are marked skipped, **not picked for the sample**. Most calls are:
+that's how it's meant to be.
+
+## When radio2text has enough
+
+radio2text lets each site have only so many clips waiting for a label. The plugin asks how much room
+there is every few minutes, sends nothing when there's none, and says why on its card. That's not
+a fault, and no call is marked failed for it: they're skipped, and sending starts again as clips
+are labeled.
+
+If radio2text can't be reached, a clip on its way is tried again after 10 seconds, 1 minute, 5
+minutes and 15 minutes. Those still waiting when recording stops are sent when it next starts.
+
+The card also shows the clips sent, those waiting, the room left, and the calls skipped by reason.
+
+## Building
+
+```sh
+cargo build --release
+trunk-pro plugin run ./target/release/radio2text ~/TrunkRecorderPro --settings examples/settings.json
+```
+
+That really sends calls, with a real key. To try it without, set **Server** (`server` in the
+settings file) to a radio2text of your own.
+
+The API it speaks is in radio2text's `docs/intake.md`.
+
+## License
+
+MIT.
