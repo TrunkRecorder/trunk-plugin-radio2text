@@ -41,7 +41,7 @@ impl Plugin for Radio2Text {
             // (Status: for what each system says it is, its WACN and System ID.)
             subscribe: vec![Topic::CallConcluded, Topic::Status],
             // (The WAV even when it isn't kept: what's sent is lossless.)
-            audio_formats: vec![format::WAV.into()],
+            audio_formats: vec![format::WAV.into(), format::FRAMES.into()],
             // Its settings change while it runs: a link to press can be put on the form.
             live_settings: true,
             ..trunk_recorder_plugin::manifest!()

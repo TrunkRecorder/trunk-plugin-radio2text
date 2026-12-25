@@ -43,15 +43,10 @@ pub enum Ended {
     BadKey(String),
 }
 
-/// The call's voice-frames file, when the recorder made one.
-///
-/// THE SEAM for frames: the recorder has them from SDK 0.26.0, which isn't released. When it is:
-/// 1. here, return `call.files.frames.as_deref()`;
-/// 2. in main.rs's `manifest()`, add `format::FRAMES.into()` to `audio_formats` (it's what asks for
-///    them), and `"frames"` to the formats .github/check_manifest.py knows;
-/// 3. in Cargo.toml, `trunk-recorder-plugin = "0.26.0"`.
-fn frames_file(_call: &ConcludedCall) -> Option<&Path> {
-    None
+/// The call's voice-frames file, when the recorder made one: a digital call, on a recorder new
+/// enough to have them (asked for by `format::FRAMES` in main.rs's manifest; an older one ignores it).
+fn frames_file(call: &ConcludedCall) -> Option<&Path> {
+    call.files.frames.as_deref()
 }
 
 /// Send `call`, and say what became of it.

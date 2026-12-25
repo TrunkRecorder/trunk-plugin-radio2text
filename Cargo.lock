@@ -429,9 +429,9 @@ dependencies = [
 
 [[package]]
 name = "trunk-recorder-plugin"
-version = "0.25.0"
+version = "0.26.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "063bca7b7d512f7b97dbda06444e8df15546df0eacacca1102b0818ceb07d4dd"
+checksum = "80df3dcf3e111b565d5da8db3ae1c7e9204a9e48d46ff2a6279e75b4769db77c"
 dependencies = [
  "schemars",
  "serde",

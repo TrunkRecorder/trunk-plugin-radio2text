@@ -34,7 +34,7 @@ for t in m.get("subscribe", []):
     if not known_topic(t):
         problems.append(f"subscribe: unknown topic {t!r}")
 for f in m.get("audio_formats", []):
-    if f not in {"m4a", "wav"}:
+    if f not in {"m4a", "wav", "frames"}:
         problems.append(f"audio_formats: unknown format {f!r}")
 if problems:
     print("Manifest problems:\n  " + "\n  ".join(problems))

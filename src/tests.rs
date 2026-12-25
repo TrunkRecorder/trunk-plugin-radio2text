@@ -320,7 +320,7 @@ fn what_is_sent() {
         assert!(!body.contains(gone), "{gone}");
     }
     assert_eq!(r.form_file_name("audio").unwrap(), "call.flac");
-    assert!(r.form_field("frames").is_none(), "until the SDK has them");
+    assert!(r.form_field("frames").is_none(), "this call has no frames file");
     let flac = r.form_field("audio").unwrap();
     let back: Vec<i16> = claxon::FlacReader::new(flac.as_slice()).unwrap().samples().map(|s| s.unwrap() as i16).collect();
     assert_eq!(back, samples);
