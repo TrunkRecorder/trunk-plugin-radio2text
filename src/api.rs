@@ -118,13 +118,15 @@ pub struct Answer {
 /// Asking takes less than this: the Connect button waits 15 s for its answer.
 const ASK: Duration = Duration::from_secs(6);
 /// Sending a clip takes less than this.
-const SEND: Duration = Duration::from_secs(45);
+pub const SEND: Duration = Duration::from_secs(45);
 
 impl Api {
     pub fn new(server: &str) -> Api {
         let agent = ureq::Agent::config_builder()
             // A 400 comes back to be read, not as an error.
             .http_status_as_error(false)
+            // The key and the audio go to the server that's set and to no other, whatever it answers.
+            .max_redirects(0)
             .user_agent(concat!("trunk-pro-radio2text/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
@@ -153,15 +155,21 @@ impl Api {
         answer(r.header("Authorization", bearer(key)).call())
     }
 
-    pub fn clip(&self, key: &str, meta: &Value, audio: &Audio, frames: Option<&[u8]>) -> Result<Answer, Failure> {
+    pub fn clip(&self, key: &str, meta: &Value, audio: &Audio, frames: Option<&[u8]>, within: Duration) -> Result<Answer, Failure> {
         let mut form = Multipart::new().text("meta", meta.to_string()).file("audio", audio.file_name, audio.content_type, &audio.bytes);
         if let Some(f) = frames {
             form = form.file("frames", "frames.jsonl.gz", "application/gzip", f);
         }
         let (body, content_type) = form.finish();
-        let r = self.agent.post(self.url("/clips")).config().timeout_global(Some(SEND)).build();
+        let r = self.agent.post(self.url("/clips")).config().timeout_global(Some(within)).build();
         answer(r.header("Authorization", bearer(key)).header("Content-Type", content_type).send(&body))
     }
+}
+
+/// A `Retry-After`'s seconds, an hour at most. (The SDK panics on more than a `Duration` holds; a date is no wait.)
+pub fn wait_of(retry_after: &str) -> Option<String> {
+    let s = retry_after.trim().parse::<f64>().ok().filter(|s| s.is_finite() && *s >= 0.0)?;
+    Some(s.min(3600.0).to_string())
 }
 
 fn bearer(key: &str) -> String {
@@ -171,7 +179,7 @@ fn bearer(key: &str) -> String {
 fn answer<T: DeserializeOwned>(r: Result<ureq::http::Response<ureq::Body>, ureq::Error>) -> Result<T, Failure> {
     let mut r = r.map_err(|e| Failure::Unreachable(e.to_string()))?;
     let status = r.status().as_u16();
-    let retry_after = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).map(String::from);
+    let retry_after = r.headers().get("retry-after").and_then(|v| v.to_str().ok()).and_then(wait_of);
     let text = r.body_mut().read_to_string();
     match status {
         200 => serde_json::from_str(&text.map_err(|e| Failure::Unreachable(e.to_string()))?)
@@ -182,5 +190,20 @@ fn answer<T: DeserializeOwned>(r: Result<ureq::http::Response<ureq::Body>, ureq:
             let said = serde_json::from_str::<Value>(&text).ok().and_then(|v| v["error"].as_str().map(String::from)).unwrap_or(text);
             Err(Failure::Status(status, retry_after, said.trim().chars().take(200).collect()))
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_the_sdk_can_hold() {
+        assert_eq!((wait_of("120"), wait_of(" 1.5 ")), (Some("120".into()), Some("1.5".into())));
+        assert_eq!((wait_of("1e30"), wait_of("99999999999999999999999")), (Some("3600".into()), Some("3600".into())));
+        for none in ["inf", "NaN", "-1", "", "Fri, 25 Dec 2026 00:00:00 GMT"] {
+            assert_eq!(wait_of(none), None, "{none}");
+        }
+        trunk_recorder_plugin::Attempt::from_status(503, wait_of("1e30").as_deref(), "");
     }
 }

@@ -7,6 +7,7 @@
 //! button to press, gets on the form.
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -184,6 +185,11 @@ impl Conf {
         if !(server.starts_with("https://") || server.starts_with("http://")) {
             return Err(format!("Server: a web address (https://…), not \"{server}\""));
         }
+        if server.starts_with("http://") && !is_near(&server) {
+            return Err(format!(
+                "Server: https://…, not \"{server}\": the key and the calls would be sent for anyone to read (http:// is only for a server on your own network)"
+            ));
+        }
         // Those already listed stay, in their order: a system that's off for now keeps its
         // location. (By id, which stays when a system is renamed; an entry written by hand may
         // have only the name.)
@@ -202,7 +208,7 @@ impl Conf {
             systems.push(Sys {
                 id: s.id,
                 short_name: s.short_name.clone(),
-                wire_name: s.short_name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).take(40).collect(),
+                wire_name: wire_name(&s.short_name, s.id),
                 name: s.name.clone(),
                 kind: s.kind,
                 enabled: e.enabled,
@@ -222,6 +228,25 @@ impl Conf {
     /// A call's system: by its id, else (a call from before ids) its short name.
     pub fn system_of(&self, c: &CallRecord) -> Option<&Sys> {
         self.systems.iter().find(|s| if c.system_id != 0 { s.id == c.system_id } else { s.short_name == c.short_name })
+    }
+
+    /// Whether a call is one its owner lets go to the dataset, by the settings now: its system, or why not.
+    pub fn allows(&self, c: &CallRecord) -> Result<&Sys, &'static str> {
+        let sys = self.system_of(c).ok_or("not a system it's on for")?;
+        // Encrypted in any part, whether or not the recorder had the key.
+        if c.encrypted || c.decrypted || c.src_list.iter().any(|s| s.encrypted) {
+            return Err("encrypted");
+        }
+        if !sys.enabled {
+            return Err("system turned off");
+        }
+        if sys.unplaced.is_some() {
+            return Err("its system has no location");
+        }
+        if !sys.filter.passes(c.talkgroup) {
+            return Err("talkgroup filter");
+        }
+        Ok(sys)
     }
 
     /// What to say of the systems that aren't sent from for want of a location.
@@ -251,5 +276,52 @@ impl Conf {
             })
             .collect();
         if said.is_empty() { "no system to sample yet".into() } else { format!("sampling {}", said.join(", ")) }
+    }
+}
+
+/// A system's short name as radio2text takes one: up to 40 letters, digits, `.`, `_` and `-`. One that has to
+/// be changed for that gets its system's number too, or two systems could come to the same name.
+fn wire_name(short_name: &str, id: u32) -> String {
+    let name: String = short_name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();
+    if name == short_name && name.len() <= 40 {
+        return name;
+    }
+    let end = format!("-{id}");
+    name[..name.len().min(40 - end.len())].to_string() + &end
+}
+
+/// Whether `server` is this computer or one on its own network, by its address.
+fn is_near(server: &str) -> bool {
+    let Ok(uri) = server.parse::<ureq::http::Uri>() else { return false };
+    let host = uri.host().unwrap_or("").trim_matches(['[', ']']).to_ascii_lowercase();
+    match host.parse::<IpAddr>() {
+        Ok(IpAddr::V4(a)) => a.is_loopback() || a.is_private() || a.is_link_local(),
+        Ok(IpAddr::V6(a)) => a.is_loopback() || a.is_unique_local() || a.is_unicast_link_local(),
+        Err(_) => host == "localhost" || host.ends_with(".local"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_systems_name_is_its_own() {
+        assert_eq!(wire_name("county-1.a_b", 3), "county-1.a_b");
+        assert_eq!((wire_name("Fire A", 3), wire_name("Fire?A", 4), wire_name("Fire_A", 5)), ("Fire_A-3".into(), "Fire_A-4".into(), "Fire_A".into()));
+        assert_eq!((wire_name("消防", 1), wire_name("警察", 2)), ("__-1".into(), "__-2".into()));
+        let long = "x".repeat(41);
+        assert_eq!((wire_name(&long, 12).len(), wire_name(&long[1..], 12)), (40, long[1..].to_string()));
+        assert!(wire_name(&long, 12).ends_with("x-12"));
+    }
+
+    #[test]
+    fn plain_http_is_only_for_a_server_nearby() {
+        for near in ["http://127.0.0.1:8791", "http://localhost:8791", "http://192.168.1.5", "http://10.0.0.2:80", "http://[::1]:8791", "http://attic.local"] {
+            assert!(is_near(near), "{near}");
+        }
+        for far in ["http://radio2text.com", "http://8.8.8.8", "http://127.0.0.1@radio2text.com", "http://localhost.radio2text.com", "http://"] {
+            assert!(!is_near(far), "{far}");
+        }
     }
 }

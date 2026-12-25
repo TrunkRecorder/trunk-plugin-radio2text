@@ -4,14 +4,15 @@ use std::collections::HashMap;
 use std::path::Path;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use trunk_recorder_plugin::{Attempt, ConcludedCall, Host};
 
-use crate::api::{Answer, Api, Failure};
+use crate::api::{Answer, Api, Failure, SEND};
 use crate::audio::{audio_of, frames_part};
-use crate::engine::Msg;
+use crate::engine::{Msg, candidate};
 use crate::meta::{Identity, meta};
-use crate::sample::TALKGROUP_FULL;
+use crate::sample::{Candidate, TALKGROUP_FULL};
 use crate::settings::Conf;
 
 pub const NOT_CONNECTED: &str = "not connected to radio2text";
@@ -27,12 +28,15 @@ pub struct Shared {
     /// The most a clip's file may be, bytes.
     pub max_bytes: usize,
     pub identities: HashMap<u32, Identity>,
+    /// The recorder is stopping: uploads are to be over by then.
+    pub stop_by: Option<Instant>,
 }
 
 /// What an upload came to, for the engine.
 pub enum Ended {
     Sent {
         slots: u32,
+        call: Candidate,
     },
     Refused {
         answer: Answer,
@@ -51,7 +55,7 @@ fn frames_file(call: &ConcludedCall) -> Option<&Path> {
 
 /// Send `call`, and say what became of it.
 pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, host: &Host) -> Attempt {
-    let (conf, api, key, max_bytes, identity) = {
+    let (conf, api, key, max_bytes, identity, stop_by) = {
         let s = shared.lock().unwrap();
         if let Some(why) = s.gate {
             return Attempt::Skip(why.into());
@@ -59,12 +63,19 @@ pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, 
         let Some(key) = s.key.clone() else {
             return Attempt::Skip(NOT_CONNECTED.into());
         };
-        (s.conf.clone(), s.api.clone(), key, s.max_bytes, s.identities.get(&call.call.system_id).cloned())
+        (s.conf.clone(), s.api.clone(), key, s.max_bytes, s.identities.get(&call.call.system_id).cloned(), s.stop_by)
     };
-    // (One left from the last run may be of a system that's since been turned off.)
-    let Some(sys) = conf.system_of(&call.call).filter(|s| s.enabled && s.unplaced.is_none()) else {
-        return Attempt::Skip("not sent from this system".into());
+    // (It was when it was picked. Its system or talkgroup may have been turned off since: while it waited to be
+    // tried again, or since the last run.)
+    let sys = match conf.allows(&call.call) {
+        Ok(s) => s,
+        Err(why) => return Attempt::Skip(why.into()),
     };
+    // Less time as the recorder stops: what can't be sent in it is sent when it next starts.
+    let within = stop_by.map_or(SEND, |by| SEND.min(by.saturating_duration_since(Instant::now())));
+    if within < Duration::from_secs(1) {
+        return Attempt::Retry("the recorder is stopping".into());
+    }
     let wav = match std::fs::read(&call.files.wav) {
         Ok(b) => b,
         Err(e) => {
@@ -81,12 +92,12 @@ pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, 
     }
     let frames = frames_part(frames_file(call)).filter(|f| f.len() <= max_bytes);
     let meta = meta(&call.call, sys, identity.as_ref(), conf.config.loudness_leveled);
-    match api.clip(&key, &meta, &audio, frames.as_deref()) {
+    match api.clip(&key, &meta, &audio, frames.as_deref(), within) {
         Ok(a) if a.accepted => {
             if a.duplicate {
                 host.info(format!("{}: radio2text has it already", call.path));
             }
-            let _ = tell.send(Msg::Ended(Ended::Sent { slots: a.slots }));
+            let _ = tell.send(Msg::Ended(Ended::Sent { slots: a.slots, call: candidate(call, sys) }));
             Attempt::Done { url: String::new() }
         }
         // Not wanted, which isn't a failure: skipped.

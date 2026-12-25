@@ -360,6 +360,7 @@ fn what_isnt_sent() {
         (changed(5, |c| c.call_length_ms = 30_001), "longer than radio2text takes"),
         (changed(6, |c| (c.call_length, c.call_length_ms) = (0.0, 0)), "no audio"),
         (changed(7, tone), "mostly tones"),
+        (changed(9, |c| c.clock_off = true), "the recorder's clock was off"),
         (changed(8, |c| c.system_id = 44), "not a system it's on for"),
         (changed(150, |_| {}), "talkgroup filter"),
         (changed(900, |_| {}), "enough clips from its talkgroup waiting"),
@@ -495,6 +496,7 @@ fn settings_that_cant_be_used_say_so() {
         out.status().unwrap().1
     };
     assert!(bad(json!({ "server": "radio2text.com" })).starts_with("Server: a web address"));
+    assert!(bad(json!({ "server": "http://radio2text.com" })).starts_with("Server: https://"));
     let mut c = settings("http://127.0.0.1:9");
     c["systems"][0]["talkgroupMode"] = json!("only");
     assert!(bad(c).starts_with("sys1's talkgroups"));
@@ -535,8 +537,187 @@ fn a_frames_file_goes_with_the_clip() {
     std::fs::write(&file, "{\"pos_ms\":0}\n").unwrap();
     let frames = crate::audio::frames_part(Some(&file)).unwrap();
     let audio = crate::audio::audio_of(wav(&[1; 16_000]));
-    assert!(crate::api::Api::new(server.url()).clip(KEY, &json!({}), &audio, Some(&frames)).unwrap().accepted);
+    assert!(crate::api::Api::new(server.url()).clip(KEY, &json!({}), &audio, Some(&frames), crate::api::SEND).unwrap().accepted);
     let r = &clips(&server)[0];
     assert_eq!((r.form_field("frames"), r.form_file_name("frames")), (Some(frames), Some("frames.jsonl.gz".into())));
     assert_eq!(r.form_field("audio"), Some(audio.bytes));
+}
+
+/// A call held or waiting to be tried again is by the settings there are when it goes.
+#[test]
+fn what_is_turned_off_isnt_sent_after_all() {
+    let (dir, server) = (testing::temp_dir("r2t-turned-off"), radio2text(taken));
+    let mut config = settings(server.url());
+    config["fillHours"] = json!(12);
+    let mut live = Live::start(testing::hello(&dir, config.clone()));
+    live.until("the quota", |o| o.metrics().iter().any(|m| m.extra.contains_key("room for")));
+    live.tell(&HostMessage::CallConcluded(call(&dir, 150)));
+    config["systems"][0]["talkgroupMode"] = json!("allBut");
+    config["systems"][0]["talkgroupDeny"] = json!(["150"]);
+    live.tell(&HostMessage::Settings(testing::hello(&dir, config.clone())));
+    live.until("its result", |o| !o.results().is_empty());
+    assert_eq!(live.stop().results()[0].2, "talkgroup filter");
+    assert!(clips(&server).is_empty());
+
+    // One left by the last run.
+    let (dir, down) = (testing::temp_dir("r2t-turned-off-2"), radio2text(|_| (503, String::new())));
+    assert!(run(&dir, settings(down.url()), [call(&dir, 150)]).results().is_empty());
+    config["server"] = json!(server.url());
+    let out = run(&dir, config, []);
+    assert_eq!((out.results()[0].1, out.results()[0].2.as_str()), (Outcome::Skipped, "talkgroup filter"));
+    assert!(clips(&server).is_empty());
+}
+
+/// A server that takes a clip and never answers doesn't hold the recorder up, or lose the clips on their way.
+#[test]
+fn a_server_that_hangs_loses_nothing_as_it_stops() {
+    let (dir, over) = (testing::temp_dir("r2t-hangs"), Arc::new(Mutex::new(false)));
+    let asked = Arc::new(Mutex::new(0));
+    let (o, a) = (over.clone(), asked.clone());
+    let hangs = radio2text(move |_| {
+        *a.lock().unwrap() += 1;
+        while !*o.lock().unwrap() {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        (503, String::new())
+    });
+    let calls: Vec<_> = (1..=4).map(|tg| call(&dir, tg)).collect();
+    let mut live = Live::start(testing::hello(&dir, settings(hangs.url())));
+    for c in &calls {
+        live.tell(&HostMessage::CallConcluded(c.clone()));
+    }
+    let t = Instant::now();
+    while *asked.lock().unwrap() == 0 {
+        assert!(t.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let t = Instant::now();
+    let out = live.stop();
+    assert!(t.elapsed() < Duration::from_secs(12), "{:?}", t.elapsed());
+    assert!(out.results().is_empty(), "{:?}", out.results());
+    let server = radio2text(taken);
+    let out = run(&dir, settings(server.url()), []);
+    let mut sent: Vec<_> = out.results().into_iter().map(|r| (r.0, r.1)).collect();
+    sent.sort_by(|a, b| a.0.cmp(&b.0));
+    let mut want: Vec<_> = calls.into_iter().map(|c| (c.path, Outcome::Ok)).collect();
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(sent, want);
+    assert_eq!(clips(&server).len(), 4, "each once");
+    assert_eq!(std::fs::read_to_string(dir.join("data/unsent.jsonl")).unwrap(), "");
+    *over.lock().unwrap() = true;
+}
+
+/// A server that's gone: calls aren't picked only to fail, and it goes on when it's back.
+#[test]
+fn nothing_is_picked_while_it_isnt_answering() {
+    let (dir, down) = (testing::temp_dir("r2t-gone"), Arc::new(Mutex::new(false)));
+    let d = down.clone();
+    let server = MockServer::start(move |r| {
+        if *d.lock().unwrap() {
+            return (503, String::new());
+        }
+        let mut q = quota(19);
+        q["pollS"] = json!(1);
+        if r.path.ends_with("quota") { (200, q.to_string()) } else { taken(r) }
+    });
+    let mut config = settings(server.url());
+    config["fillHours"] = json!(12);
+    let mut live = Live::start(testing::hello(&dir, config));
+    live.until("the quota", |o| o.metrics().iter().any(|m| m.extra.contains_key("room for")));
+    live.tell(&HostMessage::CallConcluded(call(&dir, 1)));
+    *down.lock().unwrap() = true;
+    live.until("the held call's result", |o| !o.results().is_empty());
+    live.tell(&HostMessage::CallConcluded(call(&dir, 2)));
+    live.until("the next one's", |o| o.results().len() == 2);
+    for r in live.said.output().results() {
+        assert_eq!((r.1, r.2.as_str()), (Outcome::Skipped, "radio2text isn't answering"));
+    }
+    *down.lock().unwrap() = false;
+    live.until("an answer", |o| !o.notices().contains_key("server"));
+    live.tell(&HostMessage::CallConcluded(call(&dir, 3)));
+    let out = live.stop();
+    assert_eq!(out.results()[2].1, Outcome::Ok);
+    assert_eq!(clips(&server).len(), 1);
+}
+
+/// Only a clip that was taken counts as sent from its talkgroup.
+#[test]
+fn a_clip_that_wasnt_taken_isnt_counted() {
+    for (accepted, counted) in [(true, true), (false, false)] {
+        let dir = testing::temp_dir("r2t-counted");
+        let answer = json!({ "accepted": accepted, "reason": "talkgroup_full", "slots": 5 }).to_string();
+        let server = radio2text(move |_| (200, answer.clone()));
+        let mut live = Live::start(testing::hello(&dir, settings(server.url())));
+        live.tell(&HostMessage::CallConcluded(call(&dir, 7)));
+        live.until("a result", |o| !o.results().is_empty());
+        // (Counted by the engine as it takes the next thing.)
+        std::thread::sleep(Duration::from_millis(200));
+        live.stop();
+        assert_eq!(std::fs::read_to_string(dir.join("data/sampled.json")).is_ok_and(|s| s.contains("\"1/7\"")), counted);
+    }
+}
+
+/// The same transmission recorded from two sites of a system is one clip.
+#[test]
+fn another_sites_copy_isnt_sent() {
+    for fill_hours in [0, 12] {
+        let (dir, server) = (testing::temp_dir("r2t-copy"), radio2text(taken));
+        let calls = [1, 2, 3].map(|n| {
+            let mut c = call(&dir, n);
+            c.call.transmission_id = if n < 3 { "t1".into() } else { String::new() };
+            c
+        });
+        let mut config = settings(server.url());
+        config["fillHours"] = json!(fill_hours);
+        let out = run(&dir, config, calls.clone());
+        let r = out.results();
+        assert_eq!(r.iter().find(|r| r.0 == calls[1].path).unwrap().2, "another site's copy of a call picked already");
+        assert_eq!(clips(&server).len(), if fill_hours == 0 { 2 } else { 1 });
+    }
+}
+
+/// A link nobody can say is approved any more isn't asked about for ever.
+#[test]
+fn a_link_runs_out_though_the_server_is_gone() {
+    for (until, lapses) in [(1u64, true), (u32::MAX as u64, false)] {
+        let dir = testing::temp_dir("r2t-gone-link");
+        let server = MockServer::start(|_| (503, String::new()));
+        std::fs::create_dir_all(dir.join("data")).unwrap();
+        let pairing = json!({ "server": server.url(), "code": "k3v9x2ma", "secret": "s", "url": "https://radio2text.com/pair", "pollS": 1, "until": until });
+        let kept = json!({ "key": "", "server": "", "replaced": "", "pairing": pairing });
+        std::fs::write(dir.join("data/connection.json"), kept.to_string()).unwrap();
+        let mut live = Live::start(testing::hello(&dir, json!({ "server": server.url() })));
+        if lapses {
+            live.until("the end of it", |o| o.notices().get("connect").is_some_and(|n| n.1.contains("ran out")));
+        } else {
+            live.until("a question", |_| !server.requests().is_empty());
+            std::thread::sleep(Duration::from_millis(1500));
+            assert!(live.said.output().notices()["connect"].1.starts_with("Approve this recorder"));
+        }
+        live.stop();
+        assert_eq!(server.requests().len(), 1);
+    }
+}
+
+/// A redirect isn't followed (the key would go with it), nor taken for the key being refused.
+#[test]
+fn a_redirect_isnt_followed() {
+    use std::io::Read;
+    let dir = testing::temp_dir("r2t-redirect");
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let at = listener.local_addr().unwrap();
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let a = asked.clone();
+    std::thread::spawn(move || {
+        for mut s in listener.incoming().flatten() {
+            let mut b = [0; 4096];
+            let n = s.read(&mut b).unwrap_or(0);
+            a.lock().unwrap().push(String::from_utf8_lossy(&b[..n]).lines().next().unwrap_or("").to_string());
+            let _ = s.write_all(b"HTTP/1.1 302 Found\r\nLocation: /elsewhere\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        }
+    });
+    let mut live = Live::start(testing::hello(&dir, settings(&format!("http://{at}"))));
+    live.until("the notice", |o| o.notices().contains_key("server"));
+    assert!(!live.stop().notices().contains_key("connect"));
+    assert!(asked.lock().unwrap().iter().all(|l| l.starts_with("GET /api/v1/site/quota ")), "{asked:?}");
 }

@@ -11,6 +11,7 @@ mod settings;
 mod store;
 #[cfg(test)]
 mod tests;
+mod unsent;
 mod upload;
 
 use std::sync::mpsc::{Sender, channel};
@@ -93,7 +94,10 @@ impl Plugin for Radio2Text {
 
     fn shutdown(&mut self, grace: Duration) {
         let (done, stopped) = channel();
-        let _ = self.engine.send(Msg::Stop(Instant::now() + grace.mul_f64(0.9), done));
+        let by = Instant::now() + grace.mul_f64(0.9);
+        // (Said here, not by the engine, which may be waiting for an answer: uploads begun from now on are short.)
+        self.shared.lock().unwrap().stop_by = Some(by);
+        let _ = self.engine.send(Msg::Stop(by, done));
         if stopped.recv_timeout(grace).is_err() {
             self.host.warn("stopped before it was done");
         }

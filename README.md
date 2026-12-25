@@ -36,7 +36,7 @@ while it waits.
 | **Spread clips over** | Hours to take to fill the room radio2text has: 12 unless you change it. `0` sends calls as they come. |
 | **Loudness is evened out** | Whether your recorder evens out calls' loudness, which is sent with each clip. Turn it off if you turned off the recorder's `normalizeAudio`. |
 | **Site key** | Only if you can't connect with the button. |
-| **Server** | Only for testing against another radio2text. |
+| **Server** | Only for testing against another radio2text. `https://`, unless it's on your own network. |
 
 For each system, under **Systems** (the plugin lists them itself):
 
@@ -64,7 +64,9 @@ What it never sends:
 
 - **Encrypted calls**, in whole or in part, even those your recorder has the key to.
 - **Where a radio was.** Positions radios send are left out.
-- Calls on systems and talkgroups you turned off, and systems with no location.
+- Calls on systems and talkgroups you turned off, and systems with no location. That goes for a call
+  already picked too, if you turn its system or talkgroup off before it's sent.
+- **Calls recorded while the recorder's clock was known to be wrong**: when they began would be too.
 
 Clips become part of a public dataset, so turn off anything you wouldn't want in one.
 
@@ -75,10 +77,11 @@ that are more than half tones aren't considered. Of the rest:
 
 - **One clip at a time, through the day.** Time is cut into windows, each sending one call. A window
   is as long as it takes to fill the room over 12 hours: about 14 minutes with room for 50, and never
-  over half an hour. The first is a minute, so you see one go soon.
+  over half an hour. The very first is a minute, so you see one go soon.
 - **The best of each window.** The talkgroup with fewest clips waiting for a label wins; then the one
   sent from least before; then the call with the radio sent least; then the talkgroup sent from
   least at that hour of the day. A dispatch channel that never stops doesn't crowd out the rest.
+- **One copy of each.** A transmission recorded from two sites of a system is sent once.
 
 The other calls of the window are marked skipped, **not picked for the sample**. Most calls are:
 that's how it's meant to be.
@@ -91,7 +94,9 @@ a fault, and no call is marked failed for it: they're skipped, and sending start
 are labeled.
 
 If radio2text can't be reached, a clip on its way is tried again after 10 seconds, 1 minute, 5
-minutes and 15 minutes. Those still waiting when recording stops are sent when it next starts.
+minutes and 15 minutes. Those still on their way when recording stops are sent when it next starts,
+even if radio2text was hanging. Once it hasn't answered three times in a row no more calls are picked
+until it does: they're skipped, **radio2text isn't answering**.
 
 The card also shows the clips sent, those waiting, the room left, and the calls skipped by reason.
 

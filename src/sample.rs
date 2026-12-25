@@ -7,6 +7,8 @@
 //!   the room over the hours the user chose (12 by default): with 50 slots, a clip every 14
 //!   minutes or so. That's what spreads the sample over the day. As room runs out the windows get
 //!   longer, though never over half an hour: the chosen call's files have to be there still.
+//!   The first of all is a minute, but not each one after there was no room: a full site has room
+//!   for one more as each clip is labeled, and would send whatever was on the air just then.
 //! - Through a window the best call so far is held, and each that ends is compared with it: the
 //!   talkgroup with fewest clips waiting wins, then the one sent from least before, then the call
 //!   whose least-sent radio has been sent least, then the talkgroup less sent from at this hour of
@@ -21,7 +23,9 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-/// The first window's length once there's room, s: a new user sees a clip go soon.
+use crate::store::write_private;
+
+/// The first window's length, s, the first time there's room: a new user sees a clip go soon.
 const FIRST_WINDOW: f64 = 60.0;
 const SHORTEST_WINDOW: f64 = 60.0;
 const LONGEST_WINDOW: f64 = 1800.0;
@@ -56,7 +60,7 @@ impl History {
         History { counts, file: Some(file) }
     }
 
-    fn add(&mut self, c: &Candidate) {
+    pub fn add(&mut self, c: &Candidate) {
         let add = |m: &mut BTreeMap<String, u32>, k: String| *m.entry(k).or_default() += 1;
         add(&mut self.counts.talkgroups, c.talkgroup_key());
         add(&mut self.counts.hours, c.hour_key());
@@ -73,7 +77,7 @@ impl History {
         }
         if let Some(f) = &self.file {
             // (Not saved: the sample is only a little less even after a restart.)
-            let _ = std::fs::write(f, serde_json::to_vec(&self.counts).unwrap_or_default());
+            let _ = write_private(f, &serde_json::to_vec(&self.counts).unwrap_or_default());
         }
     }
 }
@@ -126,13 +130,15 @@ pub struct Sampler<T> {
     pub fill_hours: f64,
     pub history: History,
     room: Option<Room>,
+    /// There's been room already, on this account.
+    opened: bool,
     window_ends: f64,
     held: Option<(Candidate, T)>,
 }
 
 impl<T> Sampler<T> {
     pub fn new(fill_hours: f64, history: History) -> Sampler<T> {
-        Sampler { fill_hours, history, room: None, window_ends: 0.0, held: None }
+        Sampler { fill_hours, history, room: None, opened: false, window_ends: 0.0, held: None }
     }
 
     /// New word of what there's room for. Gives back the call held if there's no longer room for it.
@@ -140,8 +146,13 @@ impl<T> Sampler<T> {
     pub fn set_room(&mut self, room: Room, now: f64) -> Option<T> {
         let had = self.room.as_ref().is_some_and(|r| r.slots > 0);
         self.room = Some(room);
-        // (More room shortens the window that's running; less leaves it.)
-        self.window_ends = if had { self.window_ends.min(now + self.window()) } else { now + FIRST_WINDOW };
+        if had {
+            // (More room shortens the window that's running; less leaves it.)
+            self.window_ends = self.window_ends.min(now + self.window());
+        } else if self.slots() > Some(0) {
+            self.window_ends = now + if self.opened { self.window() } else { FIRST_WINDOW };
+            self.opened = true;
+        }
         self.let_go()
     }
 
@@ -151,14 +162,25 @@ impl<T> Sampler<T> {
         if let Some(r) = &mut self.room {
             r.slots = 0;
         }
+        self.drop_held()
+    }
+
+    /// The call held for this window.
+    pub fn held(&self) -> Option<&T> {
+        self.held.as_ref().map(|h| &h.1)
+    }
+
+    /// The call held isn't to be sent after all.
+    #[must_use]
+    pub fn drop_held(&mut self) -> Option<T> {
         self.held.take().map(|h| h.1)
     }
 
     /// Nothing is known of what's wanted (another account, another server).
     #[must_use]
     pub fn forget(&mut self) -> Option<T> {
-        self.room = None;
-        self.held.take().map(|h| h.1)
+        (self.room, self.opened) = (None, false);
+        self.drop_held()
     }
 
     /// No more of a talkgroup is wanted for now.
@@ -228,7 +250,7 @@ impl<T> Sampler<T> {
     /// The call held, if it isn't wanted any more.
     fn let_go(&mut self) -> Option<T> {
         let gone = self.held.as_ref().is_some_and(|(c, _)| self.wanted(c).is_err());
-        if gone { self.held.take().map(|h| h.1) } else { None }
+        if gone { self.drop_held() } else { None }
     }
 
     fn waiting(&self, c: &Candidate) -> u32 {
@@ -244,12 +266,12 @@ impl<T> Sampler<T> {
         (self.waiting(c), of(&h.talkgroups, &c.talkgroup_key()), radio, of(&h.hours, &c.hour_key()), fnv(&c.path))
     }
 
+    /// One is on its way. (It counts as sent, in [`History`], once it's been taken.)
     fn sent(&mut self, c: &Candidate) {
         if let Some(r) = &mut self.room {
             r.slots = r.slots.saturating_sub(1);
             *r.waiting.entry((c.system_name.clone(), c.talkgroup)).or_default() += 1;
         }
-        self.history.add(c);
     }
 
     fn window(&self) -> f64 {
@@ -304,6 +326,25 @@ mod tests {
         assert_eq!(s.offer(call(5, 1, 1), 5), Offer::Held(None));
         assert_eq!(s.due(60.0 + 880.0), None);
         assert_eq!(s.due(60.0 + 882.0), Some(5));
+    }
+
+    /// A full site has room for one more each time a clip is labeled: those windows aren't a minute.
+    #[test]
+    fn room_again_is_a_whole_window() {
+        let mut s = sampler(1);
+        assert_eq!(s.offer(call(1, 1, 1), 1), Offer::Held(None));
+        assert_eq!(s.due(60.0), Some(1));
+        assert_eq!(s.set_room(room(0), 300.0), None);
+        assert_eq!(s.set_room(room(1), 600.0), None);
+        assert_eq!(s.offer(call(1, 1, 2), 2), Offer::Held(None));
+        assert_eq!(s.set_room(room(1), 660.0), None);
+        assert_eq!((s.due(2399.0), s.due(2400.0)), (None, Some(2)));
+        // Another account: its first goes soon.
+        assert_eq!(s.forget(), None);
+        assert_eq!(s.set_room(room(0), 3000.0), None);
+        assert_eq!(s.set_room(room(1), 4000.0), None);
+        assert_eq!(s.offer(call(1, 1, 3), 3), Offer::Held(None));
+        assert_eq!(s.due(4060.0), Some(3));
     }
 
     #[test]

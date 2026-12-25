@@ -2,7 +2,7 @@
 //! when it was connected (the user never sees it), and a connection waiting to be approved.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +34,9 @@ pub struct Pairing {
     pub secret: String,
     pub url: String,
     pub poll_s: u64,
+    /// When its code has run out, Unix s by this computer's clock (0: one kept by an older version).
+    #[serde(default)]
+    pub until: u64,
 }
 
 pub struct Store {
@@ -47,20 +50,24 @@ impl Store {
         Store { file, state }
     }
 
-    /// Written whole beside the old one, then put in its place; only the recorder's user can read it.
     pub fn save(&self) -> std::io::Result<()> {
-        let new = self.file.with_extension("new");
-        let _ = std::fs::remove_file(&new);
-        let mut o = std::fs::OpenOptions::new();
-        o.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-        let mut f = o.open(&new)?;
-        f.write_all(&serde_json::to_vec(&self.state)?)?;
-        f.sync_all()?;
-        drop(f);
-        std::fs::rename(&new, &self.file)
+        write_private(&self.file, &serde_json::to_vec(&self.state)?)
     }
+}
+
+/// Write `file` whole beside the old one, then put it in its place; only the recorder's user can read it.
+pub fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let new = file.with_extension("new");
+    let _ = std::fs::remove_file(&new);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let mut f = o.open(&new)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&new, file)
 }
 
 /// Whether `key` is written as a site key is: `r2t_<8>_<32>`, lower-case letters and digits.

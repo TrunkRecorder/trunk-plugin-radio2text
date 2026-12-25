@@ -2,12 +2,12 @@
 //! them to the upload queue. Everything that happens comes to it as a message ([`Msg`]), in order,
 //! so nothing here is shared but what the uploads read ([`Shared`]).
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, VecDeque};
 use std::io::Write;
 use std::path::Path;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use serde_json::{Map, Value, json};
 use trunk_recorder_plugin::{CallQueue, ConcludedCall, Host, Metrics, Outcome, PluginMessage, QueueOptions, Reply, State};
@@ -15,8 +15,9 @@ use trunk_recorder_plugin::{CallQueue, ConcludedCall, Host, Metrics, Outcome, Pl
 use crate::api::{Api, Claim, Failure, Quota};
 use crate::meta::{started_ms, tone_share};
 use crate::sample::{Candidate, History, NO_ROOM, NOT_PICKED, Offer, Sampler};
-use crate::settings::Conf;
+use crate::settings::{Conf, Sys};
 use crate::store::{Pairing, Store, is_key, which};
+use crate::unsent::Unsent;
 use crate::upload::{Ended, NOT_CONNECTED, Shared, reason, upload};
 
 pub enum Msg {
@@ -32,8 +33,19 @@ pub enum Msg {
 }
 
 /// How long to wait before asking a server that didn't answer again: this, doubled each time, up to the most.
-const ASK_AGAIN: f64 = 30.0;
+const ASK_AGAIN: f64 = if cfg!(test) { 0.05 } else { 30.0 };
+/// It's asked no more often than this, s, whatever it says.
+const ASK_LEAST: u64 = if cfg!(test) { 1 } else { 10 };
 const ASK_AGAIN_MOST: f64 = 600.0;
+/// Nothing more is picked once this many asks in a row weren't answered: it would only fail.
+const CLOSE_AFTER: u32 = 3;
+const NOT_ANSWERING: &str = "radio2text isn't answering";
+/// How long a link to approve the recorder is good for, s.
+const LINK_LASTS: u64 = 15 * 60;
+/// The most to wait before asking again whether it's approved, when that isn't answered, s.
+const CLAIM_AGAIN_MOST: f64 = 120.0;
+/// Transmissions remembered, so another site's copy of one isn't sent too.
+const REMEMBERED: usize = 200;
 /// Of a call's audio, how much may be tones.
 const MOST_TONES: f64 = 0.5;
 /// Until the server says ([`Quota::limits`]).
@@ -54,6 +66,8 @@ pub struct Engine {
     unanswered: u32,
     /// When to ask next whether the connection is approved.
     claim_at: f64,
+    /// How often in a row that wasn't answered.
+    unclaimed: u32,
     /// A key the server said it doesn't know: not used again this run.
     refused: Option<String>,
     /// Said of the connection until it's pressed again (the code ran out).
@@ -69,6 +83,9 @@ pub struct Engine {
     sent: u64,
     skipped: BTreeMap<String, u64>,
     uploading: bool,
+    unsent: Arc<Unsent>,
+    /// The `transmission_id`s picked lately.
+    picked: VecDeque<String>,
 }
 
 /// Start it. What it's sent, it works in order.
@@ -78,13 +95,26 @@ pub fn start(host: Host, conf: Conf, data_dir: &Path) -> (Sender<Msg>, Arc<Mutex
     let api = Arc::new(Api::new(&conf.server));
     let conf = Arc::new(conf);
     let key = key_of(&conf, &store, None);
-    let shared = Arc::new(Mutex::new(Shared { conf: conf.clone(), api: api.clone(), key, gate: None, max_bytes: MAX_BYTES, identities: Default::default() }));
+    let shared = Arc::new(Mutex::new(Shared {
+        conf: conf.clone(),
+        api: api.clone(),
+        key,
+        gate: None,
+        max_bytes: MAX_BYTES,
+        identities: Default::default(),
+        stop_by: None,
+    }));
     let figures = Arc::new(Mutex::new(BTreeMap::new()));
     let opts = QueueOptions { noun: "clip", endpoint: Some("radio2text".into()), ..QueueOptions::saved_in(data_dir) };
     let (s, tell, log) = (shared.clone(), to_self.clone(), host.clone());
     // (The queue sends the plugin's metrics; ours go with them.)
-    let with_figures = Host::to_writer(WithFigures { host: host.clone(), figures: figures.clone(), line: Vec::new() });
+    let (unsent, left) = Unsent::open(data_dir.join("unsent.jsonl"), &data_dir.join("queue.jsonl"));
+    let unsent = Arc::new(unsent);
+    let with_figures = Host::to_writer(WithFigures { host: host.clone(), figures: figures.clone(), unsent: unsent.clone(), line: Vec::new() });
     let queue = CallQueue::start(with_figures, opts, move |call| upload(call, &s, &tell, &log));
+    for call in left {
+        let _ = queue.push(call);
+    }
     let sampler = Sampler::new(conf.config.fill_hours, History::open(data_dir.join("sampled.json")));
     let engine = Engine {
         host,
@@ -99,6 +129,7 @@ pub fn start(host: Host, conf: Conf, data_dir: &Path) -> (Sender<Msg>, Arc<Mutex
         ask_at: None,
         unanswered: 0,
         claim_at: 0.0,
+        unclaimed: 0,
         refused: None,
         lapsed: false,
         saving: None,
@@ -109,6 +140,8 @@ pub fn start(host: Host, conf: Conf, data_dir: &Path) -> (Sender<Msg>, Arc<Mutex
         sent: 0,
         skipped: BTreeMap::new(),
         uploading: false,
+        unsent,
+        picked: VecDeque::new(),
     };
     std::thread::Builder::new().name("radio2text".into()).spawn(move || engine.run(inbox)).expect("thread");
     (to_self, shared)
@@ -164,6 +197,12 @@ impl Engine {
                     self.api = Arc::new(Api::new(&self.conf.server));
                 }
                 self.sampler.fill_hours = self.conf.config.fill_hours;
+                // (What's held was picked by the settings before.)
+                if let Some(Err(why)) = self.sampler.held().map(|c| self.conf.allows(&c.call).map(|_| ()))
+                    && let Some(c) = self.sampler.drop_held()
+                {
+                    self.skip(&c.path, why);
+                }
                 self.settled(moved);
             }
             // (What it saved came first, as new settings.) There may be more to save by now.
@@ -248,7 +287,9 @@ impl Engine {
         }
         self.claim_at = self.now() + p.poll_s.clamp(1, 60) as f64;
         self.host.info(format!("waiting for this recorder to be approved at {}", p.url));
-        Ok(Pairing { server: self.conf.server.clone(), code: p.code, secret: p.secret, url: p.url, poll_s: p.poll_s.clamp(1, 60) })
+        self.unclaimed = 0;
+        let until = unix_s() + LINK_LASTS;
+        Ok(Pairing { server: self.conf.server.clone(), code: p.code, secret: p.secret, url: p.url, poll_s: p.poll_s.clamp(1, 60), until })
     }
 
     /// Whether the connection has been approved: the key, if so.
@@ -259,7 +300,10 @@ impl Engine {
             self.store.state.pairing = None;
         } else {
             match self.api.pair_claim(&p.code, &p.secret) {
-                Ok(Claim::Waiting) => return,
+                Ok(Claim::Waiting) => {
+                    self.unclaimed = 0;
+                    return;
+                }
                 Ok(Claim::Paired { key, site }) if is_key(&key) => {
                     self.host.info(format!("connected to radio2text as {} (key {}…)", site.name, which(&key)));
                     let s = &mut self.store.state;
@@ -268,20 +312,26 @@ impl Engine {
                 }
                 // The code ran out (or was used).
                 Ok(Claim::Paired { .. }) | Err(Failure::Status(400 | 404 | 410, ..)) => {
-                    self.host.warn("the link to approve this recorder ran out");
-                    self.store.state.pairing = None;
-                    self.lapsed = true;
+                    self.lapse();
                 }
-                // Not reached: the code is good for a while yet.
+                // Not reached, for as long as the code was good for (it's asked once more after that).
+                Err(_) if unix_s() >= p.until => self.lapse(),
                 Err(e) => {
                     self.host.debug(format!("asking whether it's approved: {e}"));
-                    self.claim_at = self.now() + (p.poll_s as f64).max(10.0);
+                    self.claim_at = self.now() + (10.0 * 2f64.powi(self.unclaimed.min(10) as i32)).min(CLAIM_AGAIN_MOST);
+                    self.unclaimed += 1;
                     return;
                 }
             }
         }
         self.keep();
         self.settled(false);
+    }
+
+    fn lapse(&mut self) {
+        self.host.warn("the link to approve this recorder ran out");
+        self.store.state.pairing = None;
+        self.lapsed = true;
     }
 
     fn keep(&self) {
@@ -365,7 +415,7 @@ impl Engine {
         match self.api.quota(&key) {
             Ok(q) => {
                 self.unanswered = 0;
-                self.ask_at = Some(self.now() + q.poll_s.clamp(10, 3600) as f64);
+                self.ask_at = Some(self.now() + q.poll_s.clamp(ASK_LEAST, 3600) as f64);
                 self.notice("server", None);
                 self.wanted(q);
             }
@@ -376,6 +426,12 @@ impl Engine {
                 self.ask_at = Some(self.now() + wait);
                 self.host.warn(format!("asking radio2text what it wants: {e}"));
                 self.notice("server", Some((State::Warning, "radio2text isn't answering. It's asked again every few minutes".into())));
+                if self.unanswered >= CLOSE_AFTER {
+                    if let Some(c) = self.sampler.close() {
+                        self.skip(&c.path, NOT_ANSWERING);
+                    }
+                    self.show_figures();
+                }
             }
         }
     }
@@ -419,8 +475,9 @@ impl Engine {
 
     fn ended(&mut self, e: Ended) {
         match e {
-            Ended::Sent { slots } => {
+            Ended::Sent { slots, call } => {
                 self.sent += 1;
+                self.sampler.history.add(&call);
                 self.sampler.slots_left(slots);
             }
             Ended::BadKey(key) => self.key_refused(key),
@@ -450,22 +507,22 @@ impl Engine {
         if let Err(why) = self.fit(&call) {
             return self.skip(&call.path, why);
         }
-        let c = &call.call;
-        let candidate = Candidate {
-            system: c.system_id,
-            system_name: self.conf.system_of(c).map(|s| s.wire_name.clone()).unwrap_or_default(),
-            talkgroup: c.talkgroup,
-            radios: c.src_list.iter().map(|s| s.src).filter(|u| *u > 0).collect(),
-            hour: (started_ms(c).div_euclid(3_600_000) % 24) as u8,
-            path: call.path.clone(),
-        };
-        match self.sampler.offer(candidate, call) {
+        let id = &call.call.transmission_id;
+        if !id.is_empty() && (self.picked.contains(id) || self.sampler.held().is_some_and(|c| c.call.transmission_id == *id)) {
+            return self.skip(&call.path, "another site's copy of a call picked already");
+        }
+        let Some(sys) = self.conf.system_of(&call.call) else { return };
+        match self.sampler.offer(candidate(&call, sys), call) {
             Offer::Send(call) => self.send(call),
             Offer::Held(None) => {}
             Offer::Held(Some(other)) => self.skip(&other.path, NOT_PICKED),
             Offer::Skip(call, why) => {
-                // (No room, for the reason the server gave.)
-                let gate = if why == NO_ROOM { self.shared.lock().unwrap().gate } else { None };
+                // (No room, for the reason the server gave, or for want of an answer.)
+                let gate = match why {
+                    NO_ROOM if self.unanswered >= CLOSE_AFTER => Some(NOT_ANSWERING),
+                    NO_ROOM => self.shared.lock().unwrap().gate,
+                    _ => None,
+                };
                 self.skip(&call.path, gate.unwrap_or(why));
             }
         }
@@ -474,22 +531,13 @@ impl Engine {
     /// Whether a call is one that may be sent at all, whatever there's room for.
     fn fit(&self, call: &ConcludedCall) -> Result<(), &'static str> {
         let c = &call.call;
-        let sys = self.conf.system_of(c).ok_or("not a system it's on for")?;
-        // Encrypted in any part, whether or not the recorder had the key.
-        if c.encrypted || c.decrypted || c.src_list.iter().any(|s| s.encrypted) {
-            return Err("encrypted");
-        }
-        if !sys.enabled {
-            return Err("system turned off");
-        }
-        if sys.unplaced.is_some() {
-            return Err("its system has no location");
-        }
-        if !sys.filter.passes(c.talkgroup) {
-            return Err("talkgroup filter");
-        }
+        self.conf.allows(c)?;
         if !c.has_audio() {
             return Err("no audio");
+        }
+        // When it began would be wrong in the dataset, and nobody could tell.
+        if c.clock_off {
+            return Err("the recorder's clock was off");
         }
         if self.shared.lock().unwrap().key.is_none() {
             return Err(NOT_CONNECTED);
@@ -508,6 +556,13 @@ impl Engine {
 
     fn send(&mut self, call: ConcludedCall) {
         self.uploading = true;
+        if !call.call.transmission_id.is_empty() {
+            if self.picked.len() >= REMEMBERED {
+                self.picked.pop_front();
+            }
+            self.picked.push_back(call.call.transmission_id.clone());
+        }
+        self.unsent.add(&call);
         // (The queue reports on it.)
         let _ = self.queue.push(call);
         self.show_figures();
@@ -549,13 +604,41 @@ impl Engine {
         }
     }
 
-    /// The call held goes now, rather than be lost; what can't be sent in time is kept by the queue.
-    fn stop(&mut self, by: Instant) {
+    /// The call held goes now, rather than be lost; what can't be sent in time is kept for the next start.
+    fn stop(mut self, by: Instant) {
         if let Some(call) = self.sampler.pick(self.now()) {
             self.send(call);
         }
-        self.queue.shutdown(by.saturating_duration_since(Instant::now()));
+        // Not waited for past `by`: the queue saves nothing until its uploads have ended, however long the
+        // server takes. What's left is written down already ([`Unsent`]).
+        let (mut queue, left) = (self.queue, by.saturating_duration_since(Instant::now()));
+        let (done, stopped) = channel();
+        std::thread::spawn(move || {
+            queue.shutdown(left);
+            let _ = done.send(());
+        });
+        if stopped.recv_timeout(left).is_err() {
+            self.host.info(format!("{} clip(s) still on their way: sent when it next starts", self.unsent.len()));
+        }
     }
+}
+
+/// What's looked at of a call of `sys` to choose it.
+pub fn candidate(call: &ConcludedCall, sys: &Sys) -> Candidate {
+    let c = &call.call;
+    Candidate {
+        system: c.system_id,
+        system_name: sys.wire_name.clone(),
+        talkgroup: c.talkgroup,
+        radios: c.src_list.iter().map(|s| s.src).filter(|u| *u > 0).collect(),
+        hour: (started_ms(c).div_euclid(3_600_000) % 24) as u8,
+        path: call.path.clone(),
+    }
+}
+
+/// Now, Unix s.
+fn unix_s() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map_or(0, |d| d.as_secs())
 }
 
 /// Passes a [`CallQueue`]'s messages on to the recorder, with the plugin's own figures in its
@@ -563,6 +646,7 @@ impl Engine {
 struct WithFigures {
     host: Host,
     figures: Arc<Mutex<BTreeMap<String, Value>>>,
+    unsent: Arc<Unsent>,
     line: Vec<u8>,
 }
 
@@ -576,7 +660,12 @@ impl Write for WithFigures {
                     m.extra = self.figures.lock().unwrap().clone();
                     self.host.metrics(&m);
                 }
-                Ok(m) => self.host.send(&m),
+                Ok(m) => {
+                    self.host.send(&m);
+                    if let PluginMessage::CallResult { path, .. } = &m {
+                        self.unsent.done(path);
+                    }
+                }
                 Err(e) => self.host.warn(format!("a message that can't be passed on: {e}")),
             }
         }
