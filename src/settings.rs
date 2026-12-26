@@ -27,14 +27,19 @@ pub struct Config {
     /// Connection
     #[schemars(extend("readOnly" = true, "x-when" = { "connection": { "not": "" } }))]
     pub connection: String,
+    /// Code to look for
+    ///
+    /// radio2text shows a code when you approve. Say yes only if it's this one.
+    #[schemars(extend("readOnly" = true, "x-callout" = true, "x-when" = { "connectCode": { "not": "" } }))]
+    pub connect_code: String,
     /// Approve this recorder
     ///
-    /// Open it, sign in to radio2text and say yes. It works for 15 minutes.
+    /// Open it, sign in to radio2text, check the code and say yes. It works for 15 minutes.
     #[schemars(url, extend("readOnly" = true, "x-open" = "Approve on radio2text", "x-when" = { "connectUrl": { "not": "" } }))]
     pub connect_url: String,
     /// Systems
     ///
-    /// Where each system is. One with no location isn't sent from.
+    /// Press Edit beside each one and set its State and County. One with no location isn't sent from.
     #[schemars(extend("x-fixed" = true))]
     pub systems: Vec<SystemEntry>,
     /// Spread clips over, hours
@@ -63,6 +68,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             connection: String::new(),
+            connect_code: String::new(),
             connect_url: String::new(),
             systems: Vec::new(),
             fill_hours: 12.0,
@@ -92,7 +98,7 @@ pub struct SystemEntry {
     pub state: String,
     /// County
     ///
-    /// Its five-digit FIPS code, like 51059 · may be empty for a trunked system of several counties
+    /// Its name, like Fairfax County · or its five-digit FIPS code, like 51059. May be empty for a trunked system of several counties
     pub county: String,
     /// Who uses it
     ///
@@ -259,7 +265,7 @@ impl Conf {
         }
         let mut said: Vec<String> = by.into_iter().map(|(why, who)| format!("{}: {why}", who.join(", "))).collect();
         said.sort();
-        (!said.is_empty()).then(|| format!("Not sending from every system. {}. (Under Systems, in this plugin's settings.)", said.join(". ")))
+        (!said.is_empty()).then(|| format!("Not sending from every system. {}. To fix it: in this plugin's settings, find Systems, press Edit beside the system and fill in State and County.", said.join(". ")))
     }
 
     /// A line for the log: what's sent from.

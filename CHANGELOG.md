@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.1.1]
+
+- **The code to look for when connecting has a place of its own** in the settings, above the link:
+  radio2text shows the same code when you approve the recorder. A Trunk Recorder Pro after 0.8.4
+  shows it large, in a box. The Connect button's answer and the plugin's notice say it too.
+- **A system's county can be typed by name** ("Fairfax County", or "Arlington"), not only as its
+  five-digit code. For DC, the state alone is enough.
+- The notice about a system with no location says where to set it: under **Systems** in the plugin's
+  settings, **Edit** beside the system.
+
 ## [0.1.0]
 
 - Sends a varied sample of your calls to radio2text, as lossless FLAC with the recorder's details of

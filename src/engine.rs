@@ -273,7 +273,10 @@ impl Engine {
             Ok(p) => p,
             Err(e) => return reply.fail(format!("radio2text didn't answer: {e}")),
         };
-        reply.ok(format!("Now approve this recorder: press the link in these settings, or open {}", p.url));
+        reply.ok(format!(
+            "Now approve this recorder. Its code is {}: radio2text shows the same one. Press the link in these settings, or open {}",
+            p.code, p.url
+        ));
         self.lapsed = false;
         self.store.state.pairing = Some(p);
         self.keep();
@@ -344,7 +347,7 @@ impl Engine {
         let pasted = self.conf.config.site_key.trim();
         let connected = self.shared.lock().unwrap().key.is_some();
         let said = if let Some(p) = &self.store.state.pairing {
-            Some((State::Warning, format!("Approve this recorder on radio2text: open {}", p.url)))
+            Some((State::Warning, format!("Approve this recorder on radio2text (its code is {}): open {}", p.code, p.url)))
         } else if connected {
             None
         } else if self.refused.is_some() {
@@ -376,6 +379,10 @@ impl Engine {
         let url = self.store.state.pairing.as_ref().map_or("", |p| p.url.as_str());
         if c.connect_url != url {
             m.insert("connectUrl".into(), text(url));
+        }
+        let code = self.store.state.pairing.as_ref().map_or("", |p| p.code.as_str());
+        if c.connect_code != code {
+            m.insert("connectCode".into(), text(code));
         }
         let connected = self.shared.lock().unwrap().key.is_some();
         let connection = match &self.quota {

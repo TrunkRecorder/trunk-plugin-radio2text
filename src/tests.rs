@@ -171,10 +171,16 @@ fn connecting_shows_a_link_and_keeps_the_key_to_itself() {
     live.tell(&press_connect());
     let link = format!("{}/pair?code=k3v9x2ma", server.url());
     live.until("the button's answer", |o| {
-        o.messages.iter().any(|m| matches!(m, PluginMessage::ActionResult { request: 7, ok: true, message } if message.ends_with(&link)))
+        o.messages.iter().any(
+            |m| matches!(m, PluginMessage::ActionResult { request: 7, ok: true, message } if message.ends_with(&link) && message.contains("code is k3v9x2ma:")),
+        )
     });
     // The link: on the form as an address to press, and in a notice for when the form can't be changed.
-    live.until("the link", |o| saves(o).iter().any(|s| s["connectUrl"] == json!(link)) && o.notices()["connect"].1.contains(&link));
+    live.until("the link", |o| {
+        saves(o).iter().any(|s| s["connectUrl"] == json!(link) && s["connectCode"] == "k3v9x2ma")
+            && o.notices()["connect"].1.contains(&link)
+            && o.notices()["connect"].1.contains("(its code is k3v9x2ma)")
+    });
     assert_eq!(serde_json::from_slice::<Value>(&server.requests()[0].body).unwrap(), json!({ "recorder": "sys1" }));
 
     // Stopped while it waits: it goes on waiting when it's started again.
@@ -267,7 +273,7 @@ fn the_systems_are_filled_in() {
     let of = |i: usize| (saved[i]["shortName"].as_str().unwrap(), saved[i]["id"].as_u64().unwrap(), saved[i]["state"].as_str().unwrap());
     assert_eq!((of(0), of(1), of(2)), (("sys1", 1, "va"), ("off for now", 9, "MD"), ("marine", 2, "")));
     let n = &out.notices()["places"];
-    assert!(n.0 == State::Warning && n.1.contains("marine: set its state and county") && !n.1.contains("sys1"), "{n:?}");
+    assert!(n.0 == State::Warning && n.1.contains("marine: set its State and County") && !n.1.contains("sys1"), "{n:?}");
     let r = out.results();
     assert_eq!(r.iter().find(|r| r.0.contains("/5-")).unwrap().2, "its system has no location");
     assert_eq!(r.iter().find(|r| r.0.contains("/6-")).unwrap().1, Outcome::Ok);
@@ -520,6 +526,13 @@ fn the_form() {
         (&p["connectUrl"]["readOnly"], &p["connectUrl"]["format"], &p["connectUrl"]["x-open"]),
         (&json!(true), &json!("uri"), &json!("Approve on radio2text"))
     );
+    // The code to match is a callout, above the link, and there only while there's one.
+    assert_eq!((&p["connectCode"]["readOnly"], &p["connectCode"]["x-callout"]), (&json!(true), &json!(true)));
+    assert_eq!(p["connectCode"]["x-when"], json!({ "connectCode": { "not": "" } }));
+    let order: Vec<&str> = c["x-order"].as_array().map(|o| o.iter().filter_map(|k| k.as_str()).collect()).unwrap_or_default();
+    if !order.is_empty() {
+        assert!(order.iter().position(|k| *k == "connectCode") < order.iter().position(|k| *k == "connectUrl"));
+    }
     assert_eq!((&p["siteKey"]["x-secret"], &p["systems"]["x-fixed"]), (&json!(true), &json!(true)));
     let item = &p["systems"]["items"];
     assert_eq!((&item["type"], &item["x-title"], &item["properties"]["enabled"]["type"]), (&json!("object"), &json!("shortName"), &json!("boolean")));

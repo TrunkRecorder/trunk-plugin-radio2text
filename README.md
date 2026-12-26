@@ -15,9 +15,10 @@ It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent
 ## Connecting
 
 1. Turn the plugin on and start recording. (Plugins run only while the recorder records.)
-2. In its settings, press **Connect to radio2text**. A link appears: press **Approve on
-   radio2text**, sign in and say yes. It works for 15 minutes.
-3. Under **Systems**, open each system and set its **State** and **County**. Turn off those you don't
+2. In its settings, press **Connect to radio2text**. A code and a link appear: press **Approve on
+   radio2text**, sign in, check that the page shows the same code, and say yes. They work for 15
+   minutes.
+3. Under **Systems**, press **Edit** beside each system and set its **State** and **County**. Turn off those you don't
    want sent.
 
 The recorder collects its key itself, and keeps it in the plugin's data folder. If the plugin says
@@ -44,7 +45,7 @@ For each system, under **Systems** (the plugin lists them itself):
 |---|---|
 | **On / Off** | Whether calls are sent from it. |
 | **State** | Two letters, like `VA`. |
-| **County** | The county's five-digit [FIPS code](https://www.census.gov/library/reference/code-lists/ansi.html), like `51059`. A conventional system has to have one. A trunked system of several counties can have a state alone. |
+| **County** | The county's name, like `Fairfax County` (`Fairfax` will do where a state has only one of that name), or its five-digit [FIPS code](https://www.census.gov/library/reference/code-lists/ansi.html), like `51059`. A conventional system has to have one. A trunked system of several counties can have a state alone, and so can any system in DC. |
 | **Who uses it** | Fire, EMS, police, transit or aviation, for talkgroups whose name, tag and category don't say. |
 | **Talkgroups** | **Every talkgroup**, **Only these** or **All but some**: numbers, ranges (`1000-1099`) and patterns (`507*`). |
 
