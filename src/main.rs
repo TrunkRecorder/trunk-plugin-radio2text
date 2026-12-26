@@ -1,5 +1,5 @@
-//! radio2text — a Trunk Recorder Pro plugin that sends a varied sample of a recorder's calls to
-//! [radio2text](https://radio2text.com), an open speech-to-text dataset for public safety radio.
+//! Radio2Text — a Trunk Recorder Pro plugin that sends a varied sample of a recorder's calls to
+//! [Radio2Text](https://radio2text.com), an open speech-to-text dataset for public safety radio.
 
 mod api;
 mod audio;
@@ -38,7 +38,7 @@ impl Plugin for Radio2Text {
 
     fn manifest() -> Manifest {
         Manifest {
-            name: "radio2text".into(),
+            name: "Radio2Text".into(),
             // (Status: for what each system says it is, its WACN and System ID.)
             subscribe: vec![Topic::CallConcluded, Topic::Status],
             // (The WAV even when it isn't kept: what's sent is lossless.)

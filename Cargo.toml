@@ -1,8 +1,8 @@
 [package]
 name = "radio2text"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
-description = "Sends a varied sample of your calls to radio2text, an open speech-to-text dataset for public safety radio."
+description = "Sends a varied sample of your calls to Radio2Text, an open speech-to-text dataset for public safety radio."
 license = "MIT"
 repository = "https://github.com/TrunkRecorder/trunk-plugin-radio2text"
 homepage = "https://radio2text.com"

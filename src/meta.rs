@@ -1,4 +1,4 @@
-//! A call's details as radio2text takes them (its docs/intake.md, "A clip"): the recorder's
+//! A call's details as Radio2Text takes them (its docs/intake.md, "A clip"): the recorder's
 //! record, and only what's named there. Where a radio was is never among it.
 
 use serde_json::{Map, Value, json};
@@ -94,11 +94,11 @@ fn is_digital(c: &CallRecord) -> bool {
     c.audio_type.starts_with("digital")
 }
 
-/// Which vocabulary a talkgroup's traffic uses, from how it's named: radio2text's own reading
+/// Which vocabulary a talkgroup's traffic uses, from how it's named: Radio2Text's own reading
 /// (`domainOf` in its scripts/import-local.ts), to be kept the same. None: its name doesn't say.
 pub fn domain_of(c: &CallRecord) -> Option<&'static str> {
     // The most particular name that says: the talkgroup's own tag ("Fire Dispatch") before the group it's
-    // filed under ("Fire/EMS Copy"), which is often several services at once. (As radio2text's own import.)
+    // filed under ("Fire/EMS Copy"), which is often several services at once. (As Radio2Text's own import.)
     for name in [&c.talkgroup_group_tag, &c.talkgroup_description, &c.talkgroup_tag, &c.talkgroup_group] {
         let text = name.to_lowercase();
         let has = |words: &[&str]| words.iter().any(|w| text.contains(w));

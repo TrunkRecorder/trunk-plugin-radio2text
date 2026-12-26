@@ -1,4 +1,4 @@
-//! radio2text's API (its docs/intake.md).
+//! Radio2Text's API (its docs/intake.md).
 
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -23,7 +23,7 @@ pub enum Failure {
     Key,
     /// Any other status than 200, its `Retry-After`, and what the answer said.
     Status(u16, Option<String>, String),
-    /// Not reached, or an answer that isn't radio2text's.
+    /// Not reached, or an answer that isn't Radio2Text's.
     Unreachable(String),
 }
 
@@ -183,7 +183,7 @@ fn answer<T: DeserializeOwned>(r: Result<ureq::http::Response<ureq::Body>, ureq:
     let text = r.body_mut().read_to_string();
     match status {
         200 => serde_json::from_str(&text.map_err(|e| Failure::Unreachable(e.to_string()))?)
-            .map_err(|e| Failure::Unreachable(format!("an answer that isn't radio2text's ({e})"))),
+            .map_err(|e| Failure::Unreachable(format!("an answer that isn't Radio2Text's ({e})"))),
         401 => Err(Failure::Key),
         _ => {
             let text = text.unwrap_or_default();

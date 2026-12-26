@@ -39,7 +39,7 @@ const ASK_LEAST: u64 = if cfg!(test) { 1 } else { 10 };
 const ASK_AGAIN_MOST: f64 = 600.0;
 /// Nothing more is picked once this many asks in a row weren't answered: it would only fail.
 const CLOSE_AFTER: u32 = 3;
-const NOT_ANSWERING: &str = "radio2text isn't answering";
+const NOT_ANSWERING: &str = "Radio2Text isn't answering";
 /// How long a link to approve the recorder is good for, s.
 const LINK_LASTS: u64 = 15 * 60;
 /// The most to wait before asking again whether it's approved, when that isn't answered, s.
@@ -105,7 +105,7 @@ pub fn start(host: Host, conf: Conf, data_dir: &Path) -> (Sender<Msg>, Arc<Mutex
         stop_by: None,
     }));
     let figures = Arc::new(Mutex::new(BTreeMap::new()));
-    let opts = QueueOptions { noun: "clip", endpoint: Some("radio2text".into()), ..QueueOptions::saved_in(data_dir) };
+    let opts = QueueOptions { noun: "clip", endpoint: Some("Radio2Text".into()), ..QueueOptions::saved_in(data_dir) };
     let (s, tell, log) = (shared.clone(), to_self.clone(), host.clone());
     // (The queue sends the plugin's metrics; ours go with them.)
     let (unsent, left) = Unsent::open(data_dir.join("unsent.jsonl"), &data_dir.join("queue.jsonl"));
@@ -236,7 +236,7 @@ impl Engine {
         }
     }
 
-    /// The settings or the connection changed: the uploads are told, and radio2text is asked with
+    /// The settings or the connection changed: the uploads are told, and Radio2Text is asked with
     /// the key there is now, if it's another (or `anew`).
     fn settled(&mut self, anew: bool) {
         let key = key_of(&self.conf, &self.store, self.refused.as_deref());
@@ -271,10 +271,10 @@ impl Engine {
         let waiting = self.store.state.pairing.clone().filter(|p| p.server == self.conf.server);
         let p = match waiting.map_or_else(|| self.pair(), Ok) {
             Ok(p) => p,
-            Err(e) => return reply.fail(format!("radio2text didn't answer: {e}")),
+            Err(e) => return reply.fail(format!("Radio2Text didn't answer: {e}")),
         };
         reply.ok(format!(
-            "Now approve this recorder. Its code is {}: radio2text shows the same one. Press the link in these settings, or open {}",
+            "Now approve this recorder. Its code is {}: Radio2Text shows the same one. Press the link in these settings, or open {}",
             p.code, p.url
         ));
         self.lapsed = false;
@@ -308,7 +308,7 @@ impl Engine {
                     return;
                 }
                 Ok(Claim::Paired { key, site }) if is_key(&key) => {
-                    self.host.info(format!("connected to radio2text as {} (key {}…)", site.name, which(&key)));
+                    self.host.info(format!("connected to Radio2Text as {} (key {}…)", site.name, which(&key)));
                     let s = &mut self.store.state;
                     s.replaced = which(self.conf.config.site_key.trim()).into();
                     (s.key, s.server, s.pairing) = (key, p.server, None);
@@ -339,7 +339,7 @@ impl Engine {
 
     fn keep(&self) {
         if let Err(e) = self.store.save() {
-            self.host.error(format!("couldn't keep its connection to radio2text (it will need connecting again after a restart): {e}"));
+            self.host.error(format!("couldn't keep its connection to Radio2Text (it will need connecting again after a restart): {e}"));
         }
     }
 
@@ -347,21 +347,21 @@ impl Engine {
         let pasted = self.conf.config.site_key.trim();
         let connected = self.shared.lock().unwrap().key.is_some();
         let said = if let Some(p) = &self.store.state.pairing {
-            Some((State::Warning, format!("Approve this recorder on radio2text (its code is {}): open {}", p.code, p.url)))
+            Some((State::Warning, format!("Approve this recorder on Radio2Text (its code is {}): open {}", p.code, p.url)))
         } else if connected {
             None
         } else if self.refused.is_some() {
-            let m = "radio2text doesn't know this recorder's key any more (it was replaced, or the site is gone). Press Connect to radio2text in this plugin's settings";
+            let m = "Radio2Text doesn't know this recorder's key any more (it was replaced, or the site is gone). Press Connect to Radio2Text in this plugin's settings";
             Some((State::Error, m.into()))
         } else if !pasted.is_empty() && !self.store.state.has_replaced(pasted) {
             Some((
                 State::Error,
-                "The site key isn't one: it's r2t_, then letters and digits. Paste it again, or clear it and press Connect to radio2text".into(),
+                "The site key isn't one: it's r2t_, then letters and digits. Paste it again, or clear it and press Connect to Radio2Text".into(),
             ))
         } else if self.lapsed {
-            Some((State::Warning, "The link to approve this recorder ran out. Press Connect to radio2text for another".into()))
+            Some((State::Warning, "The link to approve this recorder ran out. Press Connect to Radio2Text for another".into()))
         } else {
-            Some((State::Warning, "Not connected. Press Connect to radio2text in this plugin's settings".into()))
+            Some((State::Warning, "Not connected. Press Connect to Radio2Text in this plugin's settings".into()))
         };
         self.notice("connect", said);
     }
@@ -431,8 +431,8 @@ impl Engine {
                 let wait = (ASK_AGAIN * 2f64.powi(self.unanswered.min(10) as i32)).min(ASK_AGAIN_MOST);
                 self.unanswered += 1;
                 self.ask_at = Some(self.now() + wait);
-                self.host.warn(format!("asking radio2text what it wants: {e}"));
-                self.notice("server", Some((State::Warning, "radio2text isn't answering. It's asked again every few minutes".into())));
+                self.host.warn(format!("asking Radio2Text what it wants: {e}"));
+                self.notice("server", Some((State::Warning, "Radio2Text isn't answering. It's asked again every few minutes".into())));
                 if self.unanswered >= CLOSE_AFTER {
                     if let Some(c) = self.sampler.close() {
                         self.skip(&c.path, NOT_ANSWERING);
@@ -475,7 +475,7 @@ impl Engine {
         if self.shared.lock().unwrap().key.as_ref() != Some(&key) {
             return;
         }
-        self.host.error(format!("radio2text doesn't know the key {}…: it needs connecting again", which(&key)));
+        self.host.error(format!("Radio2Text doesn't know the key {}…: it needs connecting again", which(&key)));
         self.refused = Some(key);
         self.settled(true);
     }

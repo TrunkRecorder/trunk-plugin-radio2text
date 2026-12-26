@@ -1,4 +1,4 @@
-//! One call to radio2text: `POST /clips`, on one of the queue's threads.
+//! One call to Radio2Text: `POST /clips`, on one of the queue's threads.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -15,8 +15,8 @@ use crate::meta::{Identity, meta};
 use crate::sample::{Candidate, TALKGROUP_FULL};
 use crate::settings::Conf;
 
-pub const NOT_CONNECTED: &str = "not connected to radio2text";
-const KEY_REFUSED: &str = "radio2text doesn't know the key: connect again";
+pub const NOT_CONNECTED: &str = "not connected to Radio2Text";
+const KEY_REFUSED: &str = "Radio2Text doesn't know the key: connect again";
 
 /// What the uploads go by, kept up to date by the engine.
 pub struct Shared {
@@ -88,14 +88,14 @@ pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, 
         host.warn(format!("{}: sent as WAV, not FLAC: {why}", call.path));
     }
     if audio.bytes.len() > max_bytes {
-        return Attempt::Skip("bigger than radio2text takes".into());
+        return Attempt::Skip("bigger than Radio2Text takes".into());
     }
     let frames = frames_part(frames_file(call)).filter(|f| f.len() <= max_bytes);
     let meta = meta(&call.call, sys, identity.as_ref(), conf.config.loudness_leveled);
     match api.clip(&key, &meta, &audio, frames.as_deref(), within) {
         Ok(a) if a.accepted => {
             if a.duplicate {
-                host.info(format!("{}: radio2text has it already", call.path));
+                host.info(format!("{}: Radio2Text has it already", call.path));
             }
             let _ = tell.send(Msg::Ended(Ended::Sent { slots: a.slots, call: candidate(call, sys) }));
             Attempt::Done { url: String::new() }
@@ -113,13 +113,13 @@ pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, 
         }
         Err(e @ Failure::Unreachable(_)) => {
             host.warn(format!("{}: {e}", call.path));
-            Attempt::Retry("radio2text can't be reached".into())
+            Attempt::Retry("Radio2Text can't be reached".into())
         }
         Err(e) => {
             host.warn(format!("{}: {e}", call.path));
             let Failure::Status(status, retry_after, _) = e else { unreachable!() };
             // 5xx and busy: again later. 400, 413 and the like: never.
-            Attempt::from_status(status, retry_after.as_deref(), format!("radio2text answered HTTP {status}"))
+            Attempt::from_status(status, retry_after.as_deref(), format!("Radio2Text answered HTTP {status}"))
         }
     }
 }
@@ -130,10 +130,10 @@ pub fn reason(r: &str) -> &'static str {
         "backlog_full" => "enough clips waiting for a label",
         "talkgroup_full" => TALKGROUP_FULL,
         "pending" => "site waiting to be approved",
-        "suspended" => "site paused by radio2text",
+        "suspended" => "site paused by Radio2Text",
         "encrypted" => "encrypted",
-        "too_short" => "shorter than radio2text takes",
-        "too_long" => "longer than radio2text takes",
-        _ => "not wanted by radio2text",
+        "too_short" => "shorter than Radio2Text takes",
+        "too_long" => "longer than Radio2Text takes",
+        _ => "not wanted by Radio2Text",
     }
 }

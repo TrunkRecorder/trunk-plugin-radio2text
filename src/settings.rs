@@ -22,20 +22,20 @@ pub const CONNECT: &str = "connect";
 
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
-#[schemars(extend("x-actions" = [{ "id": "connect", "label": "Connect to radio2text", "hint": "Get a link that connects this recorder to your radio2text account" }]))]
+#[schemars(extend("x-actions" = [{ "id": "connect", "label": "Connect to Radio2Text", "hint": "Get a link that connects this recorder to your Radio2Text account", "x-enabled-when": { "connection": "" } }]))]
 pub struct Config {
     /// Connection
     #[schemars(extend("readOnly" = true, "x-when" = { "connection": { "not": "" } }))]
     pub connection: String,
     /// Code to look for
     ///
-    /// radio2text shows a code when you approve. Say yes only if it's this one.
+    /// Radio2Text shows a code when you approve. Say yes only if it's this one.
     #[schemars(extend("readOnly" = true, "x-callout" = true, "x-when" = { "connectCode": { "not": "" } }))]
     pub connect_code: String,
     /// Approve this recorder
     ///
-    /// Open it, sign in to radio2text, check the code and say yes. It works for 15 minutes.
-    #[schemars(url, extend("readOnly" = true, "x-open" = "Approve on radio2text", "x-when" = { "connectUrl": { "not": "" } }))]
+    /// Open it, sign in to Radio2Text, check the code and say yes. It works for 15 minutes.
+    #[schemars(url, extend("readOnly" = true, "x-open" = "Approve on Radio2Text", "x-when" = { "connectUrl": { "not": "" } }))]
     pub connect_url: String,
     /// Systems
     ///
@@ -44,7 +44,7 @@ pub struct Config {
     pub systems: Vec<SystemEntry>,
     /// Spread clips over, hours
     ///
-    /// How long to take to fill the room radio2text has · 0: send calls as they come
+    /// How long to take to fill the room Radio2Text has · 0: send calls as they come
     #[schemars(range(min = 0.0, max = 72.0), extend("x-advanced" = true))]
     pub fill_hours: f64,
     /// Loudness is evened out
@@ -59,7 +59,7 @@ pub struct Config {
     pub site_key: String,
     /// Server
     ///
-    /// Only for testing against another radio2text
+    /// Only for testing against another Radio2Text
     #[schemars(url, extend("x-advanced" = true))]
     pub server: String,
 }
@@ -146,7 +146,7 @@ impl Domain {
 pub struct Sys {
     pub id: u32,
     pub short_name: String,
-    /// Its short name as radio2text takes one: letters, digits, `.`, `_` and `-`.
+    /// Its short name as Radio2Text takes one: letters, digits, `.`, `_` and `-`.
     pub wire_name: String,
     pub name: String,
     pub kind: SystemKind,
@@ -275,7 +275,7 @@ impl Conf {
     }
 }
 
-/// A system's short name as radio2text takes one: up to 40 letters, digits, `.`, `_` and `-`. One that has to
+/// A system's short name as Radio2Text takes one: up to 40 letters, digits, `.`, `_` and `-`. One that has to
 /// be changed for that gets its system's number too, or two systems could come to the same name.
 fn wire_name(short_name: &str, id: u32) -> String {
     let name: String = short_name.chars().map(|c| if c.is_ascii_alphanumeric() || "._-".contains(c) { c } else { '_' }).collect();

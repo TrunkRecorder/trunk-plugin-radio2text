@@ -1,4 +1,4 @@
-//! The plugin run as the recorder runs it, against a stand-in for radio2text that answers as its
+//! The plugin run as the recorder runs it, against a stand-in for Radio2Text that answers as its
 //! docs/intake.md says.
 
 use std::io::{BufReader, PipeWriter, Write};
@@ -30,7 +30,7 @@ fn quota(slots: u32) -> Value {
     })
 }
 
-/// radio2text with room, taking the key `KEY`, and answering `POST /clips` with `clip`.
+/// Radio2Text with room, taking the key `KEY`, and answering `POST /clips` with `clip`.
 fn radio2text(clip: impl Fn(&Request) -> (u16, String) + Send + Sync + 'static) -> MockServer {
     MockServer::start(move |r| {
         if r.header("authorization") != Some(&format!("Bearer {KEY}")) {
@@ -186,7 +186,7 @@ fn connecting_shows_a_link_and_keeps_the_key_to_itself() {
     // Stopped while it waits: it goes on waiting when it's started again.
     let first = live.stop();
     assert_eq!(first.results()[0].1, Outcome::Skipped);
-    assert_eq!(first.results()[0].2, "not connected to radio2text");
+    assert_eq!(first.results()[0].2, "not connected to Radio2Text");
     let mut live = Live::start(hello);
     live.until("the link again", |o| o.notices().get("connect").is_some_and(|n| n.1.contains(&link)));
     *approved.lock().unwrap() = true;
@@ -227,7 +227,7 @@ fn a_server_that_cant_be_reached_fails_the_button() {
     let hello = HostMessage::Hello(testing::hello(&dir, json!({ "server": "http://127.0.0.1:9" })));
     let out = testing::run::<Radio2Text>([hello, press_connect()]);
     assert!(
-        out.messages.iter().any(|m| matches!(m, PluginMessage::ActionResult { ok: false, message, .. } if message.starts_with("radio2text didn't answer")))
+        out.messages.iter().any(|m| matches!(m, PluginMessage::ActionResult { ok: false, message, .. } if message.starts_with("Radio2Text didn't answer")))
     );
 }
 
@@ -362,8 +362,8 @@ fn what_isnt_sent() {
         (changed(1, |c| c.encrypted = true), "encrypted"),
         (changed(2, |c| c.decrypted = true), "encrypted"),
         (changed(3, |c| c.src_list[0].encrypted = true), "encrypted"),
-        (changed(4, |c| c.call_length_ms = 1999), "shorter than radio2text takes"),
-        (changed(5, |c| c.call_length_ms = 30_001), "longer than radio2text takes"),
+        (changed(4, |c| c.call_length_ms = 1999), "shorter than Radio2Text takes"),
+        (changed(5, |c| c.call_length_ms = 30_001), "longer than Radio2Text takes"),
         (changed(6, |c| (c.call_length, c.call_length_ms) = (0.0, 0)), "no audio"),
         (changed(7, tone), "mostly tones"),
         (changed(9, |c| c.clock_off = true), "the recorder's clock was off"),
@@ -391,14 +391,14 @@ fn answers() {
         ((200, json!({ "accepted": true, "duplicate": true, "clip": "clip_1", "slots": 18 }).to_string()), Outcome::Ok, "", None),
         (refused("backlog_full"), Outcome::Skipped, "enough clips waiting for a label", Some(State::Ok)),
         (refused("pending"), Outcome::Skipped, "site waiting to be approved", Some(State::Ok)),
-        (refused("suspended"), Outcome::Skipped, "site paused by radio2text", Some(State::Warning)),
+        (refused("suspended"), Outcome::Skipped, "site paused by Radio2Text", Some(State::Warning)),
         (refused("talkgroup_full"), Outcome::Skipped, "enough clips from its talkgroup waiting", None),
         (refused("encrypted"), Outcome::Skipped, "encrypted", None),
-        (refused("too_short"), Outcome::Skipped, "shorter than radio2text takes", None),
-        (refused("too_long"), Outcome::Skipped, "longer than radio2text takes", None),
-        (refused("something_new"), Outcome::Skipped, "not wanted by radio2text", None),
-        ((400, json!({ "error": "startedAt: when the call began" }).to_string()), Outcome::Failed, "radio2text answered HTTP 400", None),
-        ((413, json!({ "error": "too big" }).to_string()), Outcome::Failed, "radio2text answered HTTP 413", None),
+        (refused("too_short"), Outcome::Skipped, "shorter than Radio2Text takes", None),
+        (refused("too_long"), Outcome::Skipped, "longer than Radio2Text takes", None),
+        (refused("something_new"), Outcome::Skipped, "not wanted by Radio2Text", None),
+        ((400, json!({ "error": "startedAt: when the call began" }).to_string()), Outcome::Failed, "Radio2Text answered HTTP 400", None),
+        ((413, json!({ "error": "too big" }).to_string()), Outcome::Failed, "Radio2Text answered HTTP 413", None),
     ];
     for (answer, outcome, why, notice) in cases {
         let dir = testing::temp_dir("r2t-answers");
@@ -435,8 +435,8 @@ fn a_key_not_known_any_more_stops_it() {
     live.tell(&HostMessage::CallConcluded(call(&dir, 2)));
     live.until("the next call's result", |o| o.results().len() == 2);
     let out = live.stop();
-    assert_eq!((out.results()[0].1, out.results()[0].2.as_str()), (Outcome::Failed, "radio2text doesn't know the key: connect again"));
-    assert_eq!((out.results()[1].1, out.results()[1].2.as_str()), (Outcome::Skipped, "not connected to radio2text"));
+    assert_eq!((out.results()[0].1, out.results()[0].2.as_str()), (Outcome::Failed, "Radio2Text doesn't know the key: connect again"));
+    assert_eq!((out.results()[1].1, out.results()[1].2.as_str()), (Outcome::Skipped, "not connected to Radio2Text"));
     assert_eq!(server.requests().len(), 2, "the quota and one clip");
 }
 
@@ -521,10 +521,11 @@ fn the_form() {
     let c = m.config.unwrap();
     assert!(m.live_settings && m.system_config.is_none(), "or the recorder refuses to save its settings for it");
     assert_eq!(c["x-actions"][0]["id"], crate::settings::CONNECT);
+    assert_eq!(c["x-actions"][0]["x-enabled-when"], json!({ "connection": "" }), "greyed once it's connected");
     let p = &c["properties"];
     assert_eq!(
         (&p["connectUrl"]["readOnly"], &p["connectUrl"]["format"], &p["connectUrl"]["x-open"]),
-        (&json!(true), &json!("uri"), &json!("Approve on radio2text"))
+        (&json!(true), &json!("uri"), &json!("Approve on Radio2Text"))
     );
     // The code to match is a callout, above the link, and there only while there's one.
     assert_eq!((&p["connectCode"]["readOnly"], &p["connectCode"]["x-callout"]), (&json!(true), &json!(true)));
@@ -643,7 +644,7 @@ fn nothing_is_picked_while_it_isnt_answering() {
     live.tell(&HostMessage::CallConcluded(call(&dir, 2)));
     live.until("the next one's", |o| o.results().len() == 2);
     for r in live.said.output().results() {
-        assert_eq!((r.1, r.2.as_str()), (Outcome::Skipped, "radio2text isn't answering"));
+        assert_eq!((r.1, r.2.as_str()), (Outcome::Skipped, "Radio2Text isn't answering"));
     }
     *down.lock().unwrap() = false;
     live.until("an answer", |o| !o.notices().contains_key("server"));

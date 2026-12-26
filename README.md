@@ -1,43 +1,43 @@
-# radio2text for Trunk Recorder Pro
+# Radio2Text for Trunk Recorder Pro
 
 Sends a varied sample of the calls [Trunk Recorder Pro](https://github.com/TrunkRecorder/trunk-recorder-pro)
-records to [radio2text](https://radio2text.com), an open dataset for teaching speech-to-text to
+records to [Radio2Text](https://radio2text.com), an open dataset for teaching speech-to-text to
 understand public safety radio. People listen to the clips there and type what was said.
 
 It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent as those are labeled.
 
 ## What it needs
 
-- **A radio2text account.** You make one as you connect.
+- **A Radio2Text account.** You make one as you connect.
 - **Which state each system is in.** A system without one isn't sent from.
 - Trunk Recorder Pro 0.8.3 or later. Nothing else to install.
 
 ## Connecting
 
 1. Turn the plugin on and start recording. (Plugins run only while the recorder records.)
-2. In its settings, press **Connect to radio2text**. A code and a link appear: press **Approve on
-   radio2text**, sign in, check that the page shows the same code, and say yes. They work for 15
+2. In its settings, press **Connect to Radio2Text**. A code and a link appear: press **Approve on
+   Radio2Text**, sign in, check that the page shows the same code, and say yes. They work for 15
    minutes.
 3. Under **Systems**, press **Edit** beside each system and set its **State**. Turn off those you don't
    want sent.
 
 The recorder collects its key itself, and keeps it in the plugin's data folder. If the plugin says
-radio2text doesn't know its key any more, connect again the same way.
+Radio2Text doesn't know its key any more, connect again the same way.
 
 If you can't use the link, make a site at [radio2text.com/contribute](https://radio2text.com/contribute)
 and paste its key into **Site key**, under **More**.
 
-A new site may have to be approved by radio2text before anything is sent. The plugin says so
+A new site may have to be approved by Radio2Text before anything is sent. The plugin says so
 while it waits.
 
 ## Settings
 
 | Setting | |
 |---|---|
-| **Spread clips over** | Hours to take to fill the room radio2text has: 12 unless you change it. `0` sends calls as they come. |
+| **Spread clips over** | Hours to take to fill the room Radio2Text has: 12 unless you change it. `0` sends calls as they come. |
 | **Loudness is evened out** | Whether your recorder evens out calls' loudness, which is sent with each clip. Turn it off if you turned off the recorder's `normalizeAudio`. |
 | **Site key** | Only if you can't connect with the button. |
-| **Server** | Only for testing against another radio2text. `https://`, unless it's on your own network. |
+| **Server** | Only for testing against another Radio2Text. `https://`, unless it's on your own network. |
 
 For each system, under **Systems** (the plugin lists them itself):
 
@@ -72,7 +72,7 @@ Clips become part of a public dataset, so turn off anything you wouldn't want in
 
 ## Which calls it picks
 
-Calls that are too short or too long (radio2text says; 2 to 30 seconds now), that have no audio, or
+Calls that are too short or too long (Radio2Text says; 2 to 30 seconds now), that have no audio, or
 that are more than half tones aren't considered. Of the rest:
 
 - **One clip at a time, through the day.** Time is cut into windows, each sending one call. A window
@@ -86,17 +86,17 @@ that are more than half tones aren't considered. Of the rest:
 The other calls of the window are marked skipped, **not picked for the sample**. Most calls are:
 that's how it's meant to be.
 
-## When radio2text has enough
+## When Radio2Text has enough
 
-radio2text lets each site have only so many clips waiting for a label. The plugin asks how much room
+Radio2Text lets each site have only so many clips waiting for a label. The plugin asks how much room
 there is every few minutes, sends nothing when there's none, and says why on its card. That's not
 a fault, and no call is marked failed for it: they're skipped, and sending starts again as clips
 are labeled.
 
-If radio2text can't be reached, a clip on its way is tried again after 10 seconds, 1 minute, 5
+If Radio2Text can't be reached, a clip on its way is tried again after 10 seconds, 1 minute, 5
 minutes and 15 minutes. Those still on their way when recording stops are sent when it next starts,
-even if radio2text was hanging. Once it hasn't answered three times in a row no more calls are picked
-until it does: they're skipped, **radio2text isn't answering**.
+even if Radio2Text was hanging. Once it hasn't answered three times in a row no more calls are picked
+until it does: they're skipped, **Radio2Text isn't answering**.
 
 The card also shows the clips sent, those waiting, the room left, and the calls skipped by reason.
 
@@ -108,9 +108,9 @@ trunk-pro plugin run ./target/release/radio2text ~/TrunkRecorderPro --settings e
 ```
 
 That really sends calls, with a real key. To try it without, set **Server** (`server` in the
-settings file) to a radio2text of your own.
+settings file) to a Radio2Text of your own.
 
-The API it speaks is in radio2text's `docs/intake.md`.
+The API it speaks is in Radio2Text's `docs/intake.md`.
 
 ## License
 

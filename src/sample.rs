@@ -1,6 +1,6 @@
 //! Which calls to send: a sample, not a mirror.
 //!
-//! radio2text says how many more clips it has room for (`slots`), and how many of each talkgroup's
+//! Radio2Text says how many more clips it has room for (`slots`), and how many of each talkgroup's
 //! are waiting for a label. The room is filled slowly, one clip at a time:
 //!
 //! - Time is cut into windows, and each sends one call. A window is as long as it takes to fill
@@ -33,7 +33,7 @@ const LONGEST_WINDOW: f64 = 1800.0;
 pub const NOT_PICKED: &str = "not picked for the sample";
 pub const NO_ROOM: &str = "no room for more clips just now";
 pub const TALKGROUP_FULL: &str = "enough clips from its talkgroup waiting";
-pub const NO_QUOTA: &str = "radio2text hasn't said what it wants yet";
+pub const NO_QUOTA: &str = "Radio2Text hasn't said what it wants yet";
 
 /// How many clips were sent, by talkgroup, by radio, and by talkgroup and hour of the day.
 #[derive(Default)]
@@ -85,7 +85,7 @@ impl History {
 /// What's looked at of a call to choose it.
 #[derive(Clone, Debug, Default)]
 pub struct Candidate {
-    /// The system's id in the recorder, and its name at radio2text.
+    /// The system's id in the recorder, and its name at Radio2Text.
     pub system: u32,
     pub system_name: String,
     pub talkgroup: u32,
@@ -105,7 +105,7 @@ impl Candidate {
     }
 }
 
-/// What radio2text last said there's room for.
+/// What Radio2Text last said there's room for.
 #[derive(Clone, Debug, Default)]
 pub struct Room {
     pub slots: u32,
