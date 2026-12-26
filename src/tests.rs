@@ -298,6 +298,15 @@ fn what_is_sent() {
         { "src": 1116801, "pos": 1.32, "tag_ota": "M5", "lat": 38.2, "lon": -77.2, "gps": "38.9,-77.9" }
     ]))
     .unwrap();
+    (r.site, r.freq_error, r.stop_time_ms, r.emergency, r.patched_talkgroups) = ("Tower 2".into(), -113, 1_700_000_104_300, true, vec![101, 102]);
+    r.end_reason = serde_json::from_value(json!("terminator")).unwrap();
+    r.extra.insert("vocoder".into(), json!("fixed"));
+    r.tones =
+        serde_json::from_value(json!([{ "type": "tone", "value": "781.25", "pos": 0.1, "len": 0.4, "src": 1116743, "origin": "audio", "gps": "38.9,-77.9" }]))
+            .unwrap();
+    r.tone_patterns = serde_json::from_value(json!([{ "pattern": "two_tone", "tones": [781.25, 875.0], "lengths": [0.4, 0.5], "format": "Quick Call II", "pos": 0.1, "len": 0.9, "src": 1116743, "text": "two-tone" }])).unwrap();
+    r.src_list[1].emergency = true;
+    r.src_list[1].time = 1_700_000_102;
     let identity = serde_json::from_value(json!({ "wacn": 0xBEE00, "sysId": 0x1A2 })).unwrap();
     let status = SystemStatus { scope: SiteScope { system_id: 1, identity, ..Default::default() }, ..Default::default() };
     let mut hello = testing::hello(&dir, settings(server.url()));
@@ -317,7 +326,11 @@ fn what_is_sent() {
             "talkgroup": { "number": 101, "alpha": "FD DISP", "description": "Dispatch", "tag": "Fire Dispatch", "category": "Fire", "domain": "fire" },
             "startedAt": 1_700_000_101_250i64, "freqHz": 851012500, "audioType": "digital", "voiceMode": "p25", "encrypted": false,
             "signal": -41.2, "noise": -78.0, "cleanVoicePct": 99.1, "errorCount": 2, "frames": 150, "badFrames": 3, "loudnessLeveled": true,
-            "sources": [{ "unit": 1116743, "tag": "E14", "pos": 0.0 }, { "unit": 1116801, "tag": "M5", "pos": 1.32 }]
+            "recorderVersion": "0", "pluginVersion": env!("CARGO_PKG_VERSION"), "vocoder": "fixed",
+            "heardFrom": "Tower 2", "freqErrorHz": -113, "stoppedAt": 1_700_000_104_300i64, "endReason": "terminator", "emergency": true, "patchedTalkgroups": [101, 102],
+            "tones": [{ "type": "tone", "value": "781.25", "pos": 0.1, "len": 0.4, "unit": 1116743 }],
+            "tonePatterns": [{ "pattern": "two_tone", "tones": [781.25, 875.0], "lengths": [0.4, 0.5], "format": "Quick Call II", "pos": 0.1, "len": 0.9, "unit": 1116743 }],
+            "sources": [{ "unit": 1116743, "tag": "E14", "pos": 0.0, "emergency": false }, { "unit": 1116801, "tag": "M5", "pos": 1.32, "at": 1_700_000_102_000i64, "emergency": true }]
         })
     );
     // Where the radios were is nowhere in what's sent.

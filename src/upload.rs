@@ -91,7 +91,7 @@ pub fn upload(call: &ConcludedCall, shared: &Mutex<Shared>, tell: &Sender<Msg>, 
         return Attempt::Skip("bigger than Radio2Text takes".into());
     }
     let frames = frames_part(frames_file(call)).filter(|f| f.len() <= max_bytes);
-    let meta = meta(&call.call, sys, identity.as_ref(), conf.config.loudness_leveled);
+    let meta = meta(&call.call, sys, identity.as_ref(), conf.config.loudness_leveled, &conf.version);
     match api.clip(&key, &meta, &audio, frames.as_deref(), within) {
         Ok(a) if a.accepted => {
             if a.duplicate {
@@ -133,6 +133,7 @@ pub fn reason(r: &str) -> &'static str {
         "suspended" => "paused by Radio2Text",
         "encrypted" => "encrypted",
         "too_short" => "shorter than Radio2Text takes",
+        "needs_update" => "needs a newer Trunk Recorder Pro",
         "too_long" => "longer than Radio2Text takes",
         _ => "not wanted by Radio2Text",
     }

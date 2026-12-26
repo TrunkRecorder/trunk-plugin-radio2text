@@ -2,7 +2,7 @@
 //! record, and only what's named there. Where a radio was is never among it.
 
 use serde_json::{Map, Value, json};
-use trunk_recorder_plugin::{CallRecord, SystemKind};
+use trunk_recorder_plugin::{CallRecord, SystemKind, TonePattern};
 
 use crate::settings::Sys;
 
@@ -14,7 +14,7 @@ pub struct Identity {
 }
 
 /// The `meta` part. What isn't known is left out, not sent as zero.
-pub fn meta(c: &CallRecord, sys: &Sys, identity: Option<&Identity>, leveled: bool) -> Value {
+pub fn meta(c: &CallRecord, sys: &Sys, identity: Option<&Identity>, leveled: bool, recorder: &str) -> Value {
     let digital = is_digital(c);
     let identity = identity.cloned().unwrap_or_default();
     let mut m = Map::new();
@@ -43,6 +43,45 @@ pub fn meta(c: &CallRecord, sys: &Sys, identity: Option<&Identity>, leveled: boo
     m.insert("audioType".into(), json!(if digital { "digital" } else { "analog" }));
     m.insert("encrypted".into(), json!(c.encrypted));
     m.insert("loudnessLeveled".into(), json!(leveled));
+    m.insert("recorderVersion".into(), json!(recorder));
+    m.insert("pluginVersion".into(), json!(env!("CARGO_PKG_VERSION")));
+    // (By its name in the record's JSON: recorders after 0.8.5 have it, and this SDK's `CallRecord` doesn't yet.)
+    let record = json!(c);
+    let vocoder = record["vocoder"].as_str().unwrap_or_default();
+    for (k, v) in [("vocoder", vocoder), ("heardFrom", &c.site)] {
+        if !v.is_empty() {
+            m.insert(k.into(), json!(v));
+        }
+    }
+    m.insert("emergency".into(), json!(c.emergency));
+    if let Some(why) = c.end_reason {
+        m.insert("endReason".into(), json!(why));
+    }
+    if c.stop_time_ms > 0 {
+        m.insert("stoppedAt".into(), json!(c.stop_time_ms));
+    }
+    // (0: not measured.)
+    if c.freq_error != 0 {
+        m.insert("freqErrorHz".into(), json!(c.freq_error));
+    }
+    if !c.patched_talkgroups.is_empty() {
+        m.insert("patchedTalkgroups".into(), json!(c.patched_talkgroups));
+    }
+    if !c.tones.is_empty() {
+        m.insert("tones".into(), c.tones.iter().map(|t| json!({ "type": t.kind, "value": t.value, "pos": t.pos, "len": t.len, "unit": t.src })).collect());
+    }
+    if !c.tone_patterns.is_empty() {
+        let pattern = |t: &TonePattern| {
+            let mut p = json!({ "pattern": t.pattern, "tones": t.tones, "lengths": t.lengths, "pos": t.pos, "len": t.len, "unit": t.src });
+            for (k, v) in [("digits", &t.digits), ("format", &t.format)] {
+                if !v.is_empty() {
+                    p[k] = json!(v);
+                }
+            }
+            p
+        };
+        m.insert("tonePatterns".into(), c.tone_patterns.iter().map(pattern).collect());
+    }
     if c.freq > 0 {
         m.insert("freqHz".into(), json!(c.freq));
     }
@@ -68,7 +107,11 @@ pub fn meta(c: &CallRecord, sys: &Sys, identity: Option<&Identity>, leveled: boo
         .iter()
         .map(|s| {
             let tag = if s.tag.is_empty() { &s.tag_ota } else { &s.tag };
-            json!({ "unit": s.src, "tag": tag, "pos": s.pos })
+            let mut source = json!({ "unit": s.src, "tag": tag, "pos": s.pos, "emergency": s.emergency });
+            if s.time > 0 {
+                source["at"] = json!(s.time * 1000);
+            }
+            source
         })
         .collect();
     m.insert("sources".into(), sources.into());

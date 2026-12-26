@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.0]
+
+- **More of what the recorder knows goes with each clip**: pages and other tones, emergencies, patched talkgroups,
+  the site it was heard from, how far off frequency, when and why it ended, when each radio began, and the versions
+  of the recorder and plugin.
+- **Digital calls will soon need the Trunk Recorder Pro after 0.8.5**, which keeps the voice frames as they were
+  received. Until Radio2Text asks for them nothing changes. After that, calls from an older recorder are skipped:
+  **needs a newer Trunk Recorder Pro**.
+
 ## [0.1.3]
 
 - **A system has one switch, the recorder's.** The plugin's own On/Off beside each system is gone: turn a
