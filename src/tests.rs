@@ -50,7 +50,7 @@ fn taken(_: &Request) -> (u16, String) {
 
 fn settings(server: &str) -> Value {
     // Calls go as they come: the sampling itself is tested in sample.rs.
-    json!({ "server": server, "siteKey": KEY, "fillHours": 0, "systems": [{ "shortName": "sys1", "id": 1, "state": "VA", "county": "51059" }] })
+    json!({ "server": server, "siteKey": KEY, "fillHours": 0, "systems": [{ "shortName": "sys1", "id": 1, "state": "VA" }] })
 }
 
 fn call(dir: &Path, tg: u32) -> ConcludedCall {
@@ -163,7 +163,7 @@ fn pairing_server(approved: Arc<Mutex<bool>>) -> MockServer {
 fn connecting_shows_a_link_and_keeps_the_key_to_itself() {
     let (dir, approved) = (testing::temp_dir("r2t-pair"), Arc::new(Mutex::new(false)));
     let server = pairing_server(approved.clone());
-    let config = json!({ "server": server.url(), "fillHours": 0, "systems": [{ "shortName": "sys1", "id": 1, "state": "VA", "county": "51059" }] });
+    let config = json!({ "server": server.url(), "fillHours": 0, "systems": [{ "shortName": "sys1", "id": 1, "state": "VA" }] });
     let hello = testing::hello(&dir, config);
     let mut live = Live::start(hello.clone());
     live.until("a notice", |o| o.notices().get("connect").is_some_and(|n| n.1.starts_with("Not connected. Press Connect")));
@@ -258,7 +258,7 @@ fn connecting_replaces(refuses: bool) {
 }
 
 /// The recorder's own systems are put in the list, keeping what was set of those there; and a
-/// system says it needs a location.
+/// system says it needs a state.
 #[test]
 fn the_systems_are_filled_in() {
     let (dir, server) = (testing::temp_dir("r2t-systems"), radio2text(taken));
@@ -273,12 +273,12 @@ fn the_systems_are_filled_in() {
     let of = |i: usize| (saved[i]["shortName"].as_str().unwrap(), saved[i]["id"].as_u64().unwrap(), saved[i]["state"].as_str().unwrap());
     assert_eq!((of(0), of(1), of(2)), (("sys1", 1, "va"), ("off for now", 9, "MD"), ("marine", 2, "")));
     let n = &out.notices()["places"];
-    assert!(n.0 == State::Warning && n.1.contains("marine: set its State and County") && !n.1.contains("sys1"), "{n:?}");
+    assert!(n.0 == State::Warning && n.1.contains("marine: set its State") && !n.1.contains("sys1"), "{n:?}");
     let r = out.results();
-    assert_eq!(r.iter().find(|r| r.0.contains("/5-")).unwrap().2, "its system has no location");
+    assert_eq!(r.iter().find(|r| r.0.contains("/5-")).unwrap().2, "its system has no state");
     assert_eq!(r.iter().find(|r| r.0.contains("/6-")).unwrap().1, Outcome::Ok);
     let system = &meta_of(&clips(&server)[0])["system"];
-    assert_eq!((&system["state"], &system["county"]), (&json!("VA"), &Value::Null), "a trunked system may be of no one county");
+    assert_eq!((&system["state"], &system["county"]), (&json!("VA"), &Value::Null), "the state alone");
 }
 
 #[test]
@@ -313,7 +313,7 @@ fn what_is_sent() {
     assert_eq!(
         meta_of(r),
         json!({
-            "system": { "shortName": "sys1", "name": "County Public Safety", "type": "p25", "wacn": "BEE00", "sysId": "1A2", "nac": "293", "state": "VA", "county": "51059" },
+            "system": { "shortName": "sys1", "name": "County Public Safety", "type": "p25", "wacn": "BEE00", "sysId": "1A2", "nac": "293", "state": "VA" },
             "talkgroup": { "number": 101, "alpha": "FD DISP", "description": "Dispatch", "tag": "Fire Dispatch", "category": "Fire", "domain": "fire" },
             "startedAt": 1_700_000_101_250i64, "freqHz": 851012500, "audioType": "digital", "voiceMode": "p25", "encrypted": false,
             "signal": -41.2, "noise": -78.0, "cleanVoicePct": 99.1, "errorCount": 2, "frames": 150, "badFrames": 3, "loudnessLeveled": true,
@@ -536,7 +536,7 @@ fn the_form() {
     assert_eq!((&p["siteKey"]["x-secret"], &p["systems"]["x-fixed"]), (&json!(true), &json!(true)));
     let item = &p["systems"]["items"];
     assert_eq!((&item["type"], &item["x-title"], &item["properties"]["enabled"]["type"]), (&json!("object"), &json!("shortName"), &json!("boolean")));
-    assert_eq!(item["x-order"], json!(["shortName", "id", "enabled", "state", "county", "domain", "talkgroupMode", "talkgroupAllow", "talkgroupDeny"]));
+    assert_eq!(item["x-order"], json!(["shortName", "id", "enabled", "state", "domain", "talkgroupMode", "talkgroupAllow", "talkgroupDeny"]));
     let example: Value = serde_json::from_slice(&std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/settings.json")).unwrap()).unwrap();
     assert_eq!(example["config"]["systems"][0].as_object().unwrap().len(), 4);
     serde_json::from_value::<crate::settings::Config>(example["config"].clone()).unwrap();

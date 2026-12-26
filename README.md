@@ -9,7 +9,7 @@ It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent
 ## What it needs
 
 - **A radio2text account.** You make one as you connect.
-- **Where each system is**: its state, and its county's code. A system without one isn't sent from.
+- **Which state each system is in.** A system without one isn't sent from.
 - Trunk Recorder Pro 0.8.3 or later. Nothing else to install.
 
 ## Connecting
@@ -18,7 +18,7 @@ It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent
 2. In its settings, press **Connect to radio2text**. A code and a link appear: press **Approve on
    radio2text**, sign in, check that the page shows the same code, and say yes. They work for 15
    minutes.
-3. Under **Systems**, press **Edit** beside each system and set its **State** and **County**. Turn off those you don't
+3. Under **Systems**, press **Edit** beside each system and set its **State**. Turn off those you don't
    want sent.
 
 The recorder collects its key itself, and keeps it in the plugin's data folder. If the plugin says
@@ -45,7 +45,6 @@ For each system, under **Systems** (the plugin lists them itself):
 |---|---|
 | **On / Off** | Whether calls are sent from it. |
 | **State** | Two letters, like `VA`. |
-| **County** | The county's name, like `Fairfax County` (`Fairfax` will do where a state has only one of that name), or its five-digit [FIPS code](https://www.census.gov/library/reference/code-lists/ansi.html), like `51059`. A conventional system has to have one. A trunked system of several counties can have a state alone, and so can any system in DC. |
 | **Who uses it** | Fire, EMS, police, transit or aviation, for talkgroups whose name, tag and category don't say. |
 | **Talkgroups** | **Every talkgroup**, **Only these** or **All but some**: numbers, ranges (`1000-1099`) and patterns (`507*`). |
 
@@ -54,7 +53,7 @@ For each system, under **Systems** (the plugin lists them itself):
 To radio2text.com, and nowhere else, for each call it picks:
 
 - **The audio**, as FLAC (nothing is lost, and it's about half the size of the WAV).
-- **What the recorder knows of the call**: its system (names, kind, P25 IDs, state and county), its
+- **What the recorder knows of the call**: its system (names, kind, P25 IDs, state), its
   talkgroup (number, name, description, tag, category), when it began, its frequency, how well it was
   received (signal, noise, voice errors), and which radios talked when, by number and name.
 
@@ -65,7 +64,7 @@ What it never sends:
 
 - **Encrypted calls**, in whole or in part, even those your recorder has the key to.
 - **Where a radio was.** Positions radios send are left out.
-- Calls on systems and talkgroups you turned off, and systems with no location. That goes for a call
+- Calls on systems and talkgroups you turned off, and systems with no state. That goes for a call
   already picked too, if you turn its system or talkgroup off before it's sent.
 - **Calls recorded while the recorder's clock was known to be wrong**: when they began would be too.
 

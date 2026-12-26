@@ -39,7 +39,7 @@ pub struct Config {
     pub connect_url: String,
     /// Systems
     ///
-    /// Press Edit beside each one and set its State and County. One with no location isn't sent from.
+    /// Press Edit beside each one and set its State. One with no state isn't sent from.
     #[schemars(extend("x-fixed" = true))]
     pub systems: Vec<SystemEntry>,
     /// Spread clips over, hours
@@ -82,7 +82,7 @@ impl Default for Config {
 /// System
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
-#[schemars(extend("x-title" = "shortName", "x-summary" = ["{state|No location}", "{county}"]))]
+#[schemars(extend("x-title" = "shortName", "x-summary" = ["{state|No state}"]))]
 pub struct SystemEntry {
     /// System
     #[schemars(extend("readOnly" = true))]
@@ -96,10 +96,6 @@ pub struct SystemEntry {
     ///
     /// Two letters, like VA
     pub state: String,
-    /// County
-    ///
-    /// Its name, like Fairfax County · or its five-digit FIPS code, like 51059. May be empty for a trunked system of several counties
-    pub county: String,
     /// Who uses it
     ///
     /// For talkgroups whose name, tag and category don't say
@@ -110,15 +106,7 @@ pub struct SystemEntry {
 
 impl Default for SystemEntry {
     fn default() -> Self {
-        SystemEntry {
-            short_name: String::new(),
-            id: 0,
-            enabled: true,
-            state: String::new(),
-            county: String::new(),
-            domain: Domain::default(),
-            talkgroups: Talkgroups::default(),
-        }
+        SystemEntry { short_name: String::new(), id: 0, enabled: true, state: String::new(), domain: Domain::default(), talkgroups: Talkgroups::default() }
     }
 }
 
@@ -164,8 +152,7 @@ pub struct Sys {
     pub kind: SystemKind,
     pub enabled: bool,
     pub state: String,
-    pub county: String,
-    /// Why it isn't sent from: what's wrong with its location.
+    /// Why it isn't sent from: what's wrong with its state.
     pub unplaced: Option<String>,
     /// For talkgroups that don't say.
     pub domain: &'static str,
@@ -209,8 +196,7 @@ impl Conf {
             });
             let e = &mut entries[at];
             (e.id, e.short_name) = (s.id, s.short_name.clone());
-            let placed = place(&e.state, &e.county, s.kind == SystemKind::Conventional);
-            let (state, county) = placed.clone().unwrap_or_default();
+            let placed = place(&e.state);
             systems.push(Sys {
                 id: s.id,
                 short_name: s.short_name.clone(),
@@ -218,8 +204,7 @@ impl Conf {
                 name: s.name.clone(),
                 kind: s.kind,
                 enabled: e.enabled,
-                state,
-                county,
+                state: placed.clone().unwrap_or_default(),
                 unplaced: placed.err(),
                 domain: e.domain.name(),
                 filter: e.talkgroups.filter_for(&s.short_name)?,
@@ -247,7 +232,7 @@ impl Conf {
             return Err("system turned off");
         }
         if sys.unplaced.is_some() {
-            return Err("its system has no location");
+            return Err("its system has no state");
         }
         if !sys.filter.passes(c.talkgroup) {
             return Err("talkgroup filter");
@@ -255,7 +240,7 @@ impl Conf {
         Ok(sys)
     }
 
-    /// What to say of the systems that aren't sent from for want of a location.
+    /// What to say of the systems that aren't sent from for want of a state.
     pub fn unplaced(&self) -> Option<String> {
         let mut by: HashMap<&str, Vec<&str>> = HashMap::new();
         for s in self.systems.iter().filter(|s| s.enabled) {
@@ -265,7 +250,12 @@ impl Conf {
         }
         let mut said: Vec<String> = by.into_iter().map(|(why, who)| format!("{}: {why}", who.join(", "))).collect();
         said.sort();
-        (!said.is_empty()).then(|| format!("Not sending from every system. {}. To fix it: in this plugin's settings, find Systems, press Edit beside the system and fill in State and County.", said.join(". ")))
+        (!said.is_empty()).then(|| {
+            format!(
+                "Not sending from every system. {}. To fix it: in this plugin's settings, find Systems, press Edit beside the system and fill in State.",
+                said.join(". ")
+            )
+        })
     }
 
     /// A line for the log: what's sent from.
@@ -273,7 +263,7 @@ impl Conf {
         let on = self.systems.iter().filter(|s| s.enabled && s.unplaced.is_none());
         let said: Vec<String> = on
             .map(|s| {
-                let place = if s.county.is_empty() { s.state.clone() } else { format!("{} {}", s.state, s.county) };
+                let place = &s.state;
                 if s.filter.is_empty() {
                     format!("{} ({place})", s.short_name)
                 } else {

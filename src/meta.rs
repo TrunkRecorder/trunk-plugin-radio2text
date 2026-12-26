@@ -28,7 +28,6 @@ pub fn meta(c: &CallRecord, sys: &Sys, identity: Option<&Identity>, leveled: boo
             ("sysId", &identity.sys_id),
             ("nac", &c.nac),
             ("state", &sys.state),
-            ("county", &sys.county),
         ]),
     );
     let mut tg = filled([
