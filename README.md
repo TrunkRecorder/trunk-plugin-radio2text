@@ -10,8 +10,8 @@ It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent
 
 - **A Radio2Text account.** You make one as you connect.
 - **Which state each system is in.** A system without one isn't sent from.
-- The Trunk Recorder Pro after 0.8.5, or later: digital calls from an older one aren't taken, as it doesn't keep
-  what was received. Nothing else to install.
+- Trunk Recorder Pro 0.8.3 or later. Nothing else to install. Get the version after 0.8.5 when it's out: Radio2Text
+  will soon take digital calls only from that one or later, as older ones don't keep what was received.
 
 ## Connecting
 
@@ -60,7 +60,7 @@ To radio2text.com, and nowhere else, for each call it picks:
   was an emergency, why it ended, the talkgroups it was patched with, its pages and other tones, and which
   radios talked when, by number and name.
 - **A digital call's voice frames**: what the radios sent before it was made into sound, with the bits as
-  they were received and how sure the recorder was of each.
+  they were received and how sure the recorder was of each (from recorders after 0.8.5).
 - **What made it**: the versions of the recorder and this plugin, and the recorder's vocoder setting.
 
 When it asks to be connected it sends a name for the recorder: your systems' short names, or the
