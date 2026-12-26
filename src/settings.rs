@@ -39,7 +39,7 @@ pub struct Config {
     pub connect_url: String,
     /// Systems
     ///
-    /// Press Edit beside each one and set its State. One with no state isn't sent from.
+    /// Press Edit beside each one and set its State · one with no state isn't sent from. To stop sending from a system, turn it off for this plugin under Systems, below.
     #[schemars(extend("x-fixed" = true))]
     pub systems: Vec<SystemEntry>,
     /// Spread clips over, hours
@@ -52,7 +52,7 @@ pub struct Config {
     /// Leave on unless you turned off the recorder's Normalize audio
     #[schemars(extend("x-advanced" = true))]
     pub loudness_leveled: bool,
-    /// Site key
+    /// Instance key
     ///
     /// Only if you can't use Connect · from radio2text.com/contribute
     #[schemars(extend("x-secret" = true, "x-advanced" = true))]
@@ -79,8 +79,14 @@ impl Default for Config {
     }
 }
 
+/// What to call the recorder: its own name, else this copy of the plugin's, else its systems'.
+fn called(recorder: &str, copy: &str, systems: &[&str]) -> String {
+    let name = [recorder.trim(), copy.trim()].into_iter().find(|n| !n.is_empty()).map_or_else(|| systems.join(", "), String::from);
+    if name.chars().count() < 2 { "Trunk Recorder Pro".into() } else { name.chars().take(60).collect() }
+}
+
 /// System
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", default)]
 #[schemars(extend("x-title" = "shortName", "x-summary" = ["{state|No state}"]))]
 pub struct SystemEntry {
@@ -90,8 +96,6 @@ pub struct SystemEntry {
     /// Its number in the recorder
     #[schemars(extend("readOnly" = true))]
     pub id: u32,
-    /// Send from it
-    pub enabled: bool,
     /// State
     ///
     /// Two letters, like VA
@@ -102,12 +106,6 @@ pub struct SystemEntry {
     pub domain: Domain,
     #[serde(flatten)]
     pub talkgroups: Talkgroups,
-}
-
-impl Default for SystemEntry {
-    fn default() -> Self {
-        SystemEntry { short_name: String::new(), id: 0, enabled: true, state: String::new(), domain: Domain::default(), talkgroups: Talkgroups::default() }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -150,7 +148,6 @@ pub struct Sys {
     pub wire_name: String,
     pub name: String,
     pub kind: SystemKind,
-    pub enabled: bool,
     pub state: String,
     /// Why it isn't sent from: what's wrong with its state.
     pub unplaced: Option<String>,
@@ -203,7 +200,6 @@ impl Conf {
                 wire_name: wire_name(&s.short_name, s.id),
                 name: s.name.clone(),
                 kind: s.kind,
-                enabled: e.enabled,
                 state: placed.clone().unwrap_or_default(),
                 unplaced: placed.err(),
                 domain: e.domain.name(),
@@ -211,8 +207,9 @@ impl Conf {
             });
         }
         let names: Vec<&str> = systems.iter().map(|s| s.short_name.as_str()).collect();
-        let recorder = if setup.copy.name.is_empty() { names.join(", ") } else { setup.copy.name.clone() };
-        let recorder = if recorder.chars().count() < 2 { "Trunk Recorder Pro".into() } else { recorder.chars().take(60).collect() };
+        // What Radio2Text calls this instance to begin with: the recorder's own name (a recorder
+        // from 0.8.5 says it), else this copy of the plugin's, else its systems'.
+        let recorder = called(&setup.host.recorder, &setup.copy.name, &names);
         Ok(Conf { server, entries, systems, recorder, config })
     }
 
@@ -228,9 +225,6 @@ impl Conf {
         if c.encrypted || c.decrypted || c.src_list.iter().any(|s| s.encrypted) {
             return Err("encrypted");
         }
-        if !sys.enabled {
-            return Err("system turned off");
-        }
         if sys.unplaced.is_some() {
             return Err("its system has no state");
         }
@@ -243,7 +237,7 @@ impl Conf {
     /// What to say of the systems that aren't sent from for want of a state.
     pub fn unplaced(&self) -> Option<String> {
         let mut by: HashMap<&str, Vec<&str>> = HashMap::new();
-        for s in self.systems.iter().filter(|s| s.enabled) {
+        for s in &self.systems {
             if let Some(why) = &s.unplaced {
                 by.entry(why).or_default().push(&s.short_name);
             }
@@ -260,7 +254,7 @@ impl Conf {
 
     /// A line for the log: what's sent from.
     pub fn describe(&self) -> String {
-        let on = self.systems.iter().filter(|s| s.enabled && s.unplaced.is_none());
+        let on = self.systems.iter().filter(|s| s.unplaced.is_none());
         let said: Vec<String> = on
             .map(|s| {
                 let place = &s.state;
@@ -300,6 +294,15 @@ fn is_near(server: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_recorder_is_called() {
+        assert_eq!(called(" Shack ", "second copy", &["wmata", "dcfd"]), "Shack");
+        assert_eq!(called("", "second copy", &["wmata", "dcfd"]), "second copy");
+        assert_eq!(called("", "", &["wmata", "dcfd"]), "wmata, dcfd", "an older recorder says no name");
+        assert_eq!(called("", "", &[]), "Trunk Recorder Pro");
+        assert_eq!(called(&"x".repeat(80), "", &[]).len(), 60);
+    }
 
     #[test]
     fn a_systems_name_is_its_own() {

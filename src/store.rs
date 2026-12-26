@@ -1,4 +1,4 @@
-//! What the plugin keeps for itself between runs, in its data folder: the site key it was given
+//! What the plugin keeps for itself between runs, in its data folder: the instance key it was given
 //! when it was connected (the user never sees it), and a connection waiting to be approved.
 
 use std::io::Write;
@@ -70,7 +70,7 @@ pub fn write_private(file: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::rename(&new, file)
 }
 
-/// Whether `key` is written as a site key is: `r2t_<8>_<32>`, lower-case letters and digits.
+/// Whether `key` is written as an instance key is: `r2t_<8>_<32>`, lower-case letters and digits.
 pub fn is_key(key: &str) -> bool {
     let part = |s: &str, n: usize| s.len() == n && s.bytes().all(|b| b.is_ascii_digit() || b.is_ascii_lowercase());
     key.strip_prefix("r2t_").and_then(|k| k.split_once('_')).is_some_and(|(a, b)| part(a, 8) && part(b, 32))

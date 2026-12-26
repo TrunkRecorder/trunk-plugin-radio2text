@@ -7,7 +7,7 @@
 //!   the room over the hours the user chose (12 by default): with 50 slots, a clip every 14
 //!   minutes or so. That's what spreads the sample over the day. As room runs out the windows get
 //!   longer, though never over half an hour: the chosen call's files have to be there still.
-//!   The first of all is a minute, but not each one after there was no room: a full site has room
+//!   The first of all is a minute, but not each one after there was no room: a full instance has room
 //!   for one more as each clip is labeled, and would send whatever was on the air just then.
 //! - Through a window the best call so far is held, and each that ends is compared with it: the
 //!   talkgroup with fewest clips waiting wins, then the one sent from least before, then the call
@@ -328,7 +328,7 @@ mod tests {
         assert_eq!(s.due(60.0 + 882.0), Some(5));
     }
 
-    /// A full site has room for one more each time a clip is labeled: those windows aren't a minute.
+    /// A full instance has room for one more each time a clip is labeled: those windows aren't a minute.
     #[test]
     fn room_again_is_a_whole_window() {
         let mut s = sampler(1);

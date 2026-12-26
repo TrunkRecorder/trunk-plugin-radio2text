@@ -18,16 +18,17 @@ It's a sample, not a mirror: a few dozen clips wait at a time, and more are sent
 2. In its settings, press **Connect to Radio2Text**. A code and a link appear: press **Approve on
    Radio2Text**, sign in, check that the page shows the same code, and say yes. They work for 15
    minutes.
-3. Under **Systems**, press **Edit** beside each system and set its **State**. Turn off those you don't
-   want sent.
+3. Under **Systems**, press **Edit** beside each system and set its **State**. To send nothing from a
+   system, turn it off for the plugin with the recorder's own switches, under **Systems** below the
+   plugin's settings.
 
 The recorder collects its key itself, and keeps it in the plugin's data folder. If the plugin says
 Radio2Text doesn't know its key any more, connect again the same way.
 
-If you can't use the link, make a site at [radio2text.com/contribute](https://radio2text.com/contribute)
-and paste its key into **Site key**, under **More**.
+If you can't use the link, add an instance at [radio2text.com/contribute](https://radio2text.com/contribute)
+and paste its key into **Instance key**, under **More**.
 
-A new site may have to be approved by Radio2Text before anything is sent. The plugin says so
+A newly connected recorder may have to be approved by Radio2Text before anything is sent. The plugin says so
 while it waits.
 
 ## Settings
@@ -36,14 +37,13 @@ while it waits.
 |---|---|
 | **Spread clips over** | Hours to take to fill the room Radio2Text has: 12 unless you change it. `0` sends calls as they come. |
 | **Loudness is evened out** | Whether your recorder evens out calls' loudness, which is sent with each clip. Turn it off if you turned off the recorder's `normalizeAudio`. |
-| **Site key** | Only if you can't connect with the button. |
+| **Instance key** | Only if you can't connect with the button. |
 | **Server** | Only for testing against another Radio2Text. `https://`, unless it's on your own network. |
 
 For each system, under **Systems** (the plugin lists them itself):
 
 | Setting | |
 |---|---|
-| **On / Off** | Whether calls are sent from it. |
 | **State** | Two letters, like `VA`. |
 | **Who uses it** | Fire, EMS, police, transit or aviation, for talkgroups whose name, tag and category don't say. |
 | **Talkgroups** | **Every talkgroup**, **Only these** or **All but some**: numbers, ranges (`1000-1099`) and patterns (`507*`). |
@@ -88,7 +88,7 @@ that's how it's meant to be.
 
 ## When Radio2Text has enough
 
-Radio2Text lets each site have only so many clips waiting for a label. The plugin asks how much room
+Radio2Text lets each recorder have only so many clips waiting for a label. The plugin asks how much room
 there is every few minutes, sends nothing when there's none, and says why on its card. That's not
 a fault, and no call is marked failed for it: they're skipped, and sending starts again as clips
 are labeled.

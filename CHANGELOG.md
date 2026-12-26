@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.3]
+
+- **A system has one switch, the recorder's.** The plugin's own On/Off beside each system is gone: turn a
+  system off for the plugin under **Systems**, below its settings.
+- **Radio2Text calls a connected recorder an instance**, not a site, which is what a system's towers are
+  called. **Site key** is now **Instance key**. Needs nothing from you.
+- **A recorder connects under its own name**: its **Recorder name** in Setup, with a Trunk Recorder Pro
+  from 0.8.5. Before, it was named after its systems.
+
 ## [0.1.2]
 
 - **Connect to Radio2Text is greyed once the recorder is connected** (in a Trunk Recorder Pro after

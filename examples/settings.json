@@ -1,6 +1,6 @@
 {
   "config": {
-    "siteKey": "r2t_your-site-key",
+    "siteKey": "r2t_your-instance-key",
     "fillHours": 0,
     "systems": [{ "shortName": "county", "state": "VA", "county": "51059", "domain": "fire" }]
   }

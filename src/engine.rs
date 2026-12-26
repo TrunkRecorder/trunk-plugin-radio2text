@@ -307,8 +307,8 @@ impl Engine {
                     self.unclaimed = 0;
                     return;
                 }
-                Ok(Claim::Paired { key, site }) if is_key(&key) => {
-                    self.host.info(format!("connected to Radio2Text as {} (key {}…)", site.name, which(&key)));
+                Ok(Claim::Paired { key, instance }) if is_key(&key) => {
+                    self.host.info(format!("connected to Radio2Text as {} (key {}…)", instance.name, which(&key)));
                     let s = &mut self.store.state;
                     s.replaced = which(self.conf.config.site_key.trim()).into();
                     (s.key, s.server, s.pairing) = (key, p.server, None);
@@ -351,12 +351,12 @@ impl Engine {
         } else if connected {
             None
         } else if self.refused.is_some() {
-            let m = "Radio2Text doesn't know this recorder's key any more (it was replaced, or the site is gone). Press Connect to Radio2Text in this plugin's settings";
+            let m = "Radio2Text doesn't know this recorder's key any more (it was replaced, or the instance was removed there). Press Connect to Radio2Text in this plugin's settings";
             Some((State::Error, m.into()))
         } else if !pasted.is_empty() && !self.store.state.has_replaced(pasted) {
             Some((
                 State::Error,
-                "The site key isn't one: it's r2t_, then letters and digits. Paste it again, or clear it and press Connect to Radio2Text".into(),
+                "The instance key isn't one: it's r2t_, then letters and digits. Paste it again, or clear it and press Connect to Radio2Text".into(),
             ))
         } else if self.lapsed {
             Some((State::Warning, "The link to approve this recorder ran out. Press Connect to Radio2Text for another".into()))
@@ -386,7 +386,7 @@ impl Engine {
         }
         let connected = self.shared.lock().unwrap().key.is_some();
         let connection = match &self.quota {
-            Some(q) => format!("Connected as {}", q.site.name),
+            Some(q) => format!("Connected as {}", q.instance.name),
             // (Not asked yet: as it was.)
             None if connected => c.connection.clone(),
             None => String::new(),

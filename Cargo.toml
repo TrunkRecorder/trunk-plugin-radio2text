@@ -1,6 +1,6 @@
 [package]
 name = "radio2text"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 description = "Sends a varied sample of your calls to Radio2Text, an open speech-to-text dataset for public safety radio."
 license = "MIT"
@@ -10,7 +10,7 @@ authors = ["Luke Berndt"]
 publish = false
 
 [dependencies]
-trunk-recorder-plugin = "0.26.1"
+trunk-recorder-plugin = "0.26.2"
 # The settings form is drawn from the config structs' JSON Schema. Keep the
 # major version the SDK uses (1).
 schemars = "1"

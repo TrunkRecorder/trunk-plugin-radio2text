@@ -20,12 +20,12 @@ const OTHER: &str = "r2t_zzzzzzzz_0123456789abcdefghijklmnopqrstuv";
 
 fn quota(slots: u32) -> Value {
     json!({
-        "site": { "id": "site_1", "name": "Attic", "status": "active" },
+        "instance": { "id": "inst_1", "name": "Attic", "status": "active" },
         "cap": 50, "waiting": 50 - slots, "slots": slots, "perTalkgroup": 10,
         "talkgroups": [{ "system": "sys1", "talkgroup": 900, "waiting": 10 }],
         "limits": { "minS": 2, "maxS": 30, "maxBytes": 4194304 },
         "reason": if slots > 0 { "" } else { "backlog_full" },
-        "message": if slots > 0 { "" } else { "Enough of this site's clips are waiting for a label." },
+        "message": if slots > 0 { "" } else { "Enough of this instance's clips are waiting for a label." },
         "pollS": 60
     })
 }
@@ -34,10 +34,10 @@ fn quota(slots: u32) -> Value {
 fn radio2text(clip: impl Fn(&Request) -> (u16, String) + Send + Sync + 'static) -> MockServer {
     MockServer::start(move |r| {
         if r.header("authorization") != Some(&format!("Bearer {KEY}")) {
-            return (401, json!({ "error": "the site key isn't one we know: connect the plugin again" }).to_string());
+            return (401, json!({ "error": "the instance key isn't one we know: connect the plugin again" }).to_string());
         }
         match r.path.as_str() {
-            "/api/v1/site/quota" => (200, quota(19).to_string()),
+            "/api/v1/instance/quota" => (200, quota(19).to_string()),
             "/api/v1/clips" => clip(r),
             _ => (404, "{}".into()),
         }
@@ -148,12 +148,12 @@ fn pairing_server(approved: Arc<Mutex<bool>>) -> MockServer {
             let b: Value = serde_json::from_slice(&r.body).unwrap();
             assert_eq!(b, json!({ "code": "k3v9x2ma", "secret": "s".repeat(32) }));
             if *approved.lock().unwrap() {
-                (200, json!({ "status": "paired", "key": KEY, "site": { "id": "site_1", "name": "Attic", "status": "active" } }).to_string())
+                (200, json!({ "status": "paired", "key": KEY, /* as a Radio2Text before instances said it */ "site": { "id": "site_1", "name": "Attic", "status": "active" } }).to_string())
             } else {
                 (200, json!({ "status": "waiting", "pollS": 1 }).to_string())
             }
         }
-        "/api/v1/site/quota" if r.header("authorization") == Some(&format!("Bearer {KEY}")) => (200, quota(19).to_string()),
+        "/api/v1/instance/quota" if r.header("authorization") == Some(&format!("Bearer {KEY}")) => (200, quota(19).to_string()),
         "/api/v1/clips" => taken(r),
         _ => (401, "{}".into()),
     })
@@ -378,8 +378,6 @@ fn what_isnt_sent() {
     let got: Vec<_> = out.results().into_iter().map(|r| (r.0, r.1, r.2)).collect();
     let want: Vec<_> = calls.iter().map(|(c, why)| (c.path.clone(), Outcome::Skipped, why.to_string())).collect();
     assert_eq!(got, want);
-    config["systems"][0]["enabled"] = json!(false);
-    assert_eq!(run(&dir, config, [call(&dir, 20)]).results()[0].2, "system turned off");
     assert!(clips(&server).is_empty());
 }
 
@@ -390,8 +388,8 @@ fn answers() {
     let cases = [
         ((200, json!({ "accepted": true, "duplicate": true, "clip": "clip_1", "slots": 18 }).to_string()), Outcome::Ok, "", None),
         (refused("backlog_full"), Outcome::Skipped, "enough clips waiting for a label", Some(State::Ok)),
-        (refused("pending"), Outcome::Skipped, "site waiting to be approved", Some(State::Ok)),
-        (refused("suspended"), Outcome::Skipped, "site paused by Radio2Text", Some(State::Warning)),
+        (refused("pending"), Outcome::Skipped, "waiting to be approved by Radio2Text", Some(State::Ok)),
+        (refused("suspended"), Outcome::Skipped, "paused by Radio2Text", Some(State::Warning)),
         (refused("talkgroup_full"), Outcome::Skipped, "enough clips from its talkgroup waiting", None),
         (refused("encrypted"), Outcome::Skipped, "encrypted", None),
         (refused("too_short"), Outcome::Skipped, "shorter than Radio2Text takes", None),
@@ -463,7 +461,7 @@ fn no_room_sends_nothing_and_says_why() {
     let server = MockServer::start(|_| (200, quota(0).to_string()));
     let out = run(&dir, settings(server.url()), [call(&dir, 1)]);
     assert_eq!((out.results()[0].1, out.results()[0].2.as_str()), (Outcome::Skipped, "enough clips waiting for a label"));
-    assert_eq!(out.notices()["quota"], (State::Ok, "Enough of this site's clips are waiting for a label.".into()));
+    assert_eq!(out.notices()["quota"], (State::Ok, "Enough of this instance's clips are waiting for a label.".into()));
     assert!(clips(&server).is_empty());
     let m = out.metrics().last().unwrap().extra.clone();
     assert_eq!((&m["waiting for a label"], &m["most waiting"], &m["room for"]), (&json!(50), &json!(50), &json!(0)));
@@ -510,7 +508,7 @@ fn settings_that_cant_be_used_say_so() {
     let server = radio2text(taken);
     let mut c = settings(server.url());
     c["siteKey"] = json!("my key");
-    assert!(run(&dir, c, []).notices()["connect"].1.starts_with("The site key isn't one"));
+    assert!(run(&dir, c, []).notices()["connect"].1.starts_with("The instance key isn't one"));
     assert!(server.requests().is_empty());
 }
 
@@ -536,8 +534,12 @@ fn the_form() {
     }
     assert_eq!((&p["siteKey"]["x-secret"], &p["systems"]["x-fixed"]), (&json!(true), &json!(true)));
     let item = &p["systems"]["items"];
-    assert_eq!((&item["type"], &item["x-title"], &item["properties"]["enabled"]["type"]), (&json!("object"), &json!("shortName"), &json!("boolean")));
-    assert_eq!(item["x-order"], json!(["shortName", "id", "enabled", "state", "domain", "talkgroupMode", "talkgroupAllow", "talkgroupDeny"]));
+    assert_eq!(
+        (&item["type"], &item["x-title"], &item["properties"]["enabled"]),
+        (&json!("object"), &json!("shortName"), &Value::Null),
+        "no switch of its own: the recorder's is the one"
+    );
+    assert_eq!(item["x-order"], json!(["shortName", "id", "state", "domain", "talkgroupMode", "talkgroupAllow", "talkgroupDeny"]));
     let example: Value = serde_json::from_slice(&std::fs::read(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/settings.json")).unwrap()).unwrap();
     assert_eq!(example["config"]["systems"][0].as_object().unwrap().len(), 4);
     serde_json::from_value::<crate::settings::Config>(example["config"].clone()).unwrap();
@@ -733,5 +735,5 @@ fn a_redirect_isnt_followed() {
     let mut live = Live::start(testing::hello(&dir, settings(&format!("http://{at}"))));
     live.until("the notice", |o| o.notices().contains_key("server"));
     assert!(!live.stop().notices().contains_key("connect"));
-    assert!(asked.lock().unwrap().iter().all(|l| l.starts_with("GET /api/v1/site/quota ")), "{asked:?}");
+    assert!(asked.lock().unwrap().iter().all(|l| l.starts_with("GET /api/v1/instance/quota ")), "{asked:?}");
 }

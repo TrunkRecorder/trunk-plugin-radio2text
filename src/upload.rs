@@ -23,7 +23,7 @@ pub struct Shared {
     pub conf: Arc<Conf>,
     pub api: Arc<Api>,
     pub key: Option<String>,
-    /// Why nothing is to be sent for now (the site is full, or paused).
+    /// Why nothing is to be sent for now (the instance is full, or paused).
     pub gate: Option<&'static str>,
     /// The most a clip's file may be, bytes.
     pub max_bytes: usize,
@@ -129,8 +129,8 @@ pub fn reason(r: &str) -> &'static str {
     match r {
         "backlog_full" => "enough clips waiting for a label",
         "talkgroup_full" => TALKGROUP_FULL,
-        "pending" => "site waiting to be approved",
-        "suspended" => "site paused by Radio2Text",
+        "pending" => "waiting to be approved by Radio2Text",
+        "suspended" => "paused by Radio2Text",
         "encrypted" => "encrypted",
         "too_short" => "shorter than Radio2Text takes",
         "too_long" => "longer than Radio2Text takes",

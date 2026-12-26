@@ -50,7 +50,8 @@ pub struct PairStart {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-pub struct Site {
+/// The recorder as Radio2Text knows it. (`site` is what it was called before.)
+pub struct Instance {
     pub name: String,
     pub status: String,
 }
@@ -59,13 +60,18 @@ pub struct Site {
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Claim {
     Waiting,
-    Paired { key: String, site: Site },
+    Paired {
+        key: String,
+        #[serde(alias = "site")]
+        instance: Instance,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quota {
-    pub site: Site,
+    #[serde(alias = "site")]
+    pub instance: Instance,
     pub cap: u32,
     pub waiting: u32,
     pub slots: u32,
@@ -151,7 +157,7 @@ impl Api {
     }
 
     pub fn quota(&self, key: &str) -> Result<Quota, Failure> {
-        let r = self.agent.get(self.url("/site/quota")).config().timeout_global(Some(ASK)).build();
+        let r = self.agent.get(self.url("/instance/quota")).config().timeout_global(Some(ASK)).build();
         answer(r.header("Authorization", bearer(key)).call())
     }
 
