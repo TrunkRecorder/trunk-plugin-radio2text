@@ -166,6 +166,8 @@ pub struct Conf {
     systems: Vec<Sys>,
     /// What to call this recorder when it asks to be connected.
     pub recorder: String,
+    /// The recorder's version.
+    pub version: String,
 }
 
 impl Conf {
@@ -210,7 +212,7 @@ impl Conf {
         // What Radio2Text calls this instance to begin with: the recorder's own name (a recorder
         // from 0.8.5 says it), else this copy of the plugin's, else its systems'.
         let recorder = called(&setup.host.recorder, &setup.copy.name, &names);
-        Ok(Conf { server, entries, systems, recorder, config })
+        Ok(Conf { server, entries, systems, recorder, version: setup.host.version, config })
     }
 
     /// A call's system: by its id, else (a call from before ids) its short name.
