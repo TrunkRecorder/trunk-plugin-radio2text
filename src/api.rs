@@ -50,7 +50,8 @@ pub struct PairStart {
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
-/// The recorder as Radio2Text knows it. (`site` is what it was called before.)
+/// The recorder as Radio2Text knows it. (An answer may have it again as `site`, what it was called before.
+/// That isn't read: as an alias it would be a second `instance`, which serde refuses.)
 pub struct Instance {
     pub name: String,
     pub status: String,
@@ -60,17 +61,12 @@ pub struct Instance {
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum Claim {
     Waiting,
-    Paired {
-        key: String,
-        #[serde(alias = "site")]
-        instance: Instance,
-    },
+    Paired { key: String, instance: Instance },
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quota {
-    #[serde(alias = "site")]
     pub instance: Instance,
     pub cap: u32,
     pub waiting: u32,

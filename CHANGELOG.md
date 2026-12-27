@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.1]
+
+- **Fixed: 0.1.3 and 0.2.0 sent nothing**, and said "an answer that isn't Radio2Text's (duplicate field `instance`)".
+  Connecting a recorder failed the same way. (Radio2Text has been changed too, so those versions work again.)
+
 ## [0.2.0]
 
 - **More of what the recorder knows goes with each clip**: pages and other tones, emergencies, patched talkgroups,

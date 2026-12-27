@@ -21,6 +21,8 @@ const OTHER: &str = "r2t_zzzzzzzz_0123456789abcdefghijklmnopqrstuv";
 fn quota(slots: u32) -> Value {
     json!({
         "instance": { "id": "inst_1", "name": "Attic", "status": "active" },
+        // (The same again, as Radio2Text said it to every plugin once.)
+        "site": { "id": "inst_1", "name": "Attic", "status": "active" },
         "cap": 50, "waiting": 50 - slots, "slots": slots, "perTalkgroup": 10,
         "talkgroups": [{ "system": "sys1", "talkgroup": 900, "waiting": 10 }],
         "limits": { "minS": 2, "maxS": 30, "maxBytes": 4194304 },
@@ -148,7 +150,7 @@ fn pairing_server(approved: Arc<Mutex<bool>>) -> MockServer {
             let b: Value = serde_json::from_slice(&r.body).unwrap();
             assert_eq!(b, json!({ "code": "k3v9x2ma", "secret": "s".repeat(32) }));
             if *approved.lock().unwrap() {
-                (200, json!({ "status": "paired", "key": KEY, /* as a Radio2Text before instances said it */ "site": { "id": "site_1", "name": "Attic", "status": "active" } }).to_string())
+                (200, json!({ "status": "paired", "key": KEY, "instance": { "id": "inst_1", "name": "Attic", "status": "active" }, "site": { "id": "inst_1", "name": "Attic", "status": "active" } }).to_string())
             } else {
                 (200, json!({ "status": "waiting", "pollS": 1 }).to_string())
             }
