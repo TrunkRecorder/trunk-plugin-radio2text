@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.2]
+
+- **Fixed: after an hour the plugin kept a processor core busy**, even with nothing to do, until it was restarted (#3).
+
 ## [0.2.1]
 
 - **Fixed: 0.1.3 and 0.2.0 sent nothing**, and said "an answer that isn't Radio2Text's (duplicate field `instance`)".

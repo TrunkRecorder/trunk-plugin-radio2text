@@ -147,6 +147,15 @@ pub fn start(host: Host, conf: Conf, data_dir: &Path) -> (Sender<Msg>, Arc<Mutex
     (to_self, shared)
 }
 
+/// The longest the engine sleeps with nothing to do, s.
+const LONGEST_WAIT: f64 = 3600.0;
+
+/// How long to sleep at `now` before the first of the times in `next` (on the same clock), if there's any.
+fn wait_for<const N: usize>(now: f64, next: [Option<f64>; N]) -> Duration {
+    let wait = next.into_iter().flatten().map(|t| t - now).fold(LONGEST_WAIT, f64::min);
+    Duration::from_secs_f64(wait.max(0.0))
+}
+
 /// The key to use: one pasted in the settings, else the one it was given by this server.
 fn key_of(conf: &Conf, store: &Store, refused: Option<&str>) -> Option<String> {
     let (pasted, s) = (conf.config.site_key.trim(), &store.state);
@@ -171,8 +180,7 @@ impl Engine {
         loop {
             self.timers();
             let next = [self.ask_at, self.save_at, self.sampler.next_due(), self.store.state.pairing.is_some().then_some(self.claim_at)];
-            let next = next.into_iter().flatten().fold(3600.0, f64::min);
-            let wait = Duration::from_secs_f64((next - self.now()).clamp(0.0, 3600.0));
+            let wait = wait_for(self.now(), next);
             match inbox.recv_timeout(wait) {
                 Ok(Msg::Stop(by, done)) => {
                     self.stop(by);
@@ -680,5 +688,21 @@ impl Write for WithFigures {
     }
     fn flush(&mut self) -> std::io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_sleeps_however_long_its_been_running() {
+        let s = |now, next| wait_for(now, next).as_secs_f64();
+        for now in [0.0, 3599.0, 3600.0, 3601.0, 1e6] {
+            assert_eq!(s(now, [None, None]), LONGEST_WAIT, "nothing to do, at {now}");
+            assert_eq!(s(now, [Some(now + 60.0), Some(now + 300.0)]), 60.0, "the first, at {now}");
+            assert_eq!(s(now, [Some(now + 9000.0), None]), LONGEST_WAIT, "far off, at {now}");
+            assert_eq!(s(now, [Some(now - 1.0), None]), 0.0, "due already, at {now}");
+        }
     }
 }
